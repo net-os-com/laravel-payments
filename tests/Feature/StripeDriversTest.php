@@ -163,3 +163,25 @@ it('reads account requirements without a minimum deadline', function (): void {
     expect($account->requirementsDue)->toBe(['Verify identity'])
         ->and($account->capabilities['payments'])->toBe('active');
 });
+
+it('reads the Stripe Tax status and the countries of active registrations on every page', function (): void {
+    $this->stripe->on('GET /v2/core/accounts/acct_test', [
+        'id' => 'acct_test', 'object' => 'v2.core.account', 'display_name' => 'Operator',
+        'defaults' => ['locales' => ['nl'], 'currency' => 'eur'],
+    ]);
+    $this->stripe->on('GET /v1/tax/settings', ['object' => 'tax.settings', 'status' => 'active']);
+    $this->stripe->on('GET /v1/tax/registrations', ['object' => 'list', 'url' => '/v1/tax/registrations', 'has_more' => true, 'data' => [
+        ['id' => 'taxreg_1', 'object' => 'tax.registration', 'country' => 'NL', 'status' => 'active'],
+    ]]);
+    $this->stripe->on('GET /v1/tax/registrations', ['object' => 'list', 'url' => '/v1/tax/registrations', 'has_more' => false, 'data' => [
+        ['id' => 'taxreg_2', 'object' => 'tax.registration', 'country' => 'be', 'status' => 'active'],
+    ]]);
+    $ctx = $this->stripeContext();
+
+    $configuration = Payments::accounts($ctx)->configuration($ctx);
+
+    expect($configuration->taxStatus)->toBe('active')
+        ->and($configuration->taxRegistrationCountries)->toBe(['NL', 'BE'])
+        ->and($this->stripe->last('GET', '/v1/tax/registrations')['params']['status'])->toBe('active')
+        ->and($this->stripe->last('GET', '/v1/tax/settings')['headers'])->toContain('Stripe-Account: acct_test');
+});

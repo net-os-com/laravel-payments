@@ -80,10 +80,12 @@ class StripeAccountDriver implements ManagesAccounts
 
     public function configuration(PaymentContext $context): AccountConfigurationData
     {
-        $account = $this->stripe->v2->core->accounts->retrieve($context->requireAccount(), [
+        $accountId = $context->requireAccount();
+        $account = $this->stripe->v2->core->accounts->retrieve($accountId, [
             'include' => ['configuration.merchant', 'defaults'],
         ]);
         $merchant = $account->configuration?->merchant;
+        $taxSettings = $this->stripe->tax->settings->retrieve(null, ['stripe_account' => $accountId]);
 
         return new AccountConfigurationData(
             displayName: $account->display_name,
@@ -97,7 +99,27 @@ class StripeAccountDriver implements ManagesAccounts
             supportUrl: $merchant?->support?->url,
             locales: array_values((array) ($account->defaults?->locales ?? [])),
             currency: $account->defaults?->currency,
+            taxStatus: $taxSettings->status,
+            taxRegistrationCountries: $this->activeTaxRegistrationCountries($accountId),
         );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function activeTaxRegistrationCountries(string $accountId): array
+    {
+        $registrations = $this->stripe->tax->registrations->all(
+            ['status' => 'active', 'limit' => 100],
+            ['stripe_account' => $accountId],
+        );
+        $countries = [];
+
+        foreach ($registrations->autoPagingIterator() as $registration) {
+            $countries[] = mb_strtoupper($registration->country);
+        }
+
+        return array_values(array_unique($countries));
     }
 
     public function updateBranding(PaymentContext $context, BrandingData $branding): AccountConfigurationData
