@@ -5,7 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
-        "laravel/framework": "^12.0",
+        "laravel/framework": "^12.0|^13.0",
         "spatie/laravel-data": "^4.0",
         "stripe/stripe-php": "^22.1",
         "lorisleiva/laravel-actions": "^2.8",
@@ -28,8 +28,8 @@
     },
     "minimum-stability": "stable",
     "require-dev": {
-        "pestphp/pest": "^3.8",
-        "orchestra/testbench": "^10.0"
+        "pestphp/pest": "^3.8|^4.0",
+        "orchestra/testbench": "^10.0|^11.0"
     },
     "config": {
         "allow-plugins": {
