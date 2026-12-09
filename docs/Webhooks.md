@@ -28,6 +28,9 @@ interface TranslatesWebhooks
 
     /** The checkout the event is about, or null when it is not a checkout event. */
     public function checkoutId(ProviderEventData $event): ?string;
+
+    /** The payment that was refunded at the provider, or null when it is not a refund event. */
+    public function refundedPayment(ProviderEventData $event): ?RefundedPaymentData;
 }
 ```
 
@@ -39,7 +42,7 @@ interface TranslatesWebhooks
 | --- | --- | --- |
 | `provider` | `Provider` | |
 | `providerEventId` | `string` | `evt_...` |
-| `type` | `string` | e.g. `checkout.session.completed`, `v2.core.account.updated` |
+| `type` | `string` | e.g. `checkout.session.completed`, `charge.refunded`, `v2.core.account.updated` |
 | `providerAccountId` | `?string` | The connected account the event is about, or `null` for platform events. |
 | `payload` | `array<string, mixed>` | The decoded request body. |
 
@@ -107,7 +110,9 @@ flowchart TD
     NoAcc -->|yes| Ok
     NoAcc -->|no| Co{"checkoutId(event) not null?<br/>(type starts with checkout.session.)"}
     Co -->|yes| Fire[dispatch PaymentCheckoutUpdated] --> Ok
-    Co -->|no| Acc{"isAccountEvent(type)?<br/>(starts with v2.core.account)"}
+    Co -->|no| Ref{"refundedPayment(event) not null?<br/>(type is charge.refunded)"}
+    Ref -->|yes| FireRef[dispatch PaymentRefunded] --> Ok
+    Ref -->|no| Acc{"isAccountEvent(type)?<br/>(starts with v2.core.account)"}
     Acc -->|no| Ok
     Acc -->|yes| Find[find PaymentAccount by provider + account id]
     Find --> Has{found?}
@@ -115,13 +120,14 @@ flowchart TD
     Has -->|yes| Sync[SyncPaymentAccountAction] --> Ok
     Ok[processed_at = now, failed_at = null, exception = null]
     Fire -. throws .-> Fail
+    FireRef -. throws .-> Fail
     Sync -. throws .-> Fail
     Fail[failed_at = now, exception = trace; rethrow]
 ```
 
 - Events without a connected account (platform events) are marked processed and skipped.
-- Unknown types are marked processed and skipped.
-- Listener exceptions for `PaymentCheckoutUpdated` propagate into the job (events are dispatched synchronously), mark the row failed and are rethrown so the queue retries the job (5 tries, backoff 10, 60, 300 and 900 seconds).
+- Unknown types are marked processed and skipped. So is a `charge.refunded` event whose charge has no PaymentIntent id.
+- Listener exceptions for `PaymentCheckoutUpdated` and `PaymentRefunded` propagate into the job (events are dispatched synchronously), mark the row failed and are rethrown so the queue retries the job (5 tries, backoff 10, 60, 300 and 900 seconds).
 - An already processed row is skipped, so retries and duplicate jobs are safe. Two jobs for the same unprocessed row that run at the same time can both process it, so listeners must be idempotent.
 - The job does **not** initialize tenancy. Listeners must find the owner from the account id.
 
@@ -130,50 +136,12 @@ flowchart TD
 | Event | When | Properties |
 | --- | --- | --- |
 | `PaymentCheckoutUpdated` | Every `checkout.session.*` event from a connected account | `Provider $provider`, `string $providerAccountId`, `string $providerCheckoutId` |
+| `PaymentRefunded` | Every `charge.refunded` event from a connected account | `Provider $provider`, `string $providerAccountId`, `RefundedPaymentData $refund` |
 | `PaymentAccountUpdated` | Every `SyncPaymentAccountAction` run (from webhooks and from the app) | `PaymentAccount $account` |
-| `PaymentInvoiceIssued` | A document the app has to deliver itself is ready: a local invoice or credit note once `RenderInvoicePdfJob` stored its PDF, or a Stripe credit note right after `StripeInvoiceDriver::creditNote()` created it | `InvoiceData $document`, `string $reference`, `?string $payerEmail`, `?string $pdfDisk = null`, `?string $pdfPath = null` |
 
 `PaymentCheckoutUpdated` deliberately carries ids only: the package does not know what was paid for. The listener fetches the checkout (`Payments::checkouts($ctx)->fetch(...)`) and updates the app's own records.
 
-### PaymentInvoiceIssued
-
-`NetOS\Payments\Events\PaymentInvoiceIssued` is not a webhook event: the invoice drivers dispatch it. The package sends no mail; the app listens to it and sends the document to the payer.
-
-| Property | Local invoice or credit note | Stripe credit note |
-| --- | --- | --- |
-| `document` | `InvoiceData` with signed `hostedUrl` and `pdfUrl`; `type` is `invoice` or `credit_note` | `InvoiceData` with `type = credit_note`, `pdfUrl` = Stripe's credit note PDF, `hostedUrl = null` |
-| `reference` | the row's `reference` (what the document is for in the app) | the invoice's `metadata['payment_uuid']`, or the invoice id when missing |
-| `payerEmail` | the row's `payer_email` | the invoice's `customer_email` |
-| `pdfDisk`, `pdfPath` | where the PDF is stored, to attach it | `null` |
-| Dispatched from | `RenderInvoicePdfJob`, on `payments.queue` | `creditNote()`, wherever the app calls it |
-
-`RenderInvoicePdfJob` does not initialize tenancy itself: it reads `payment_invoices` on `payments.connections.tenant` in whatever context the queue worker runs it (with stancl/tenancy, the context its queue bootstrapper restores). A listener of the event runs in that same context.
-
-Stripe invoices do not fire it: Stripe emails them itself, depending on the account's email settings. See [Invoices](Invoices.md#delivery).
-
-```php
-use Illuminate\Support\Facades\Mail;
-use NetOS\Payments\Events\PaymentInvoiceIssued;
-
-class SendInvoiceMailOnInvoiceIssued
-{
-    public function handle(PaymentInvoiceIssued $event): void
-    {
-        if ($event->payerEmail === null) {
-            return;
-        }
-
-        Mail::to($event->payerEmail)->queue(new InvoiceMail(
-            number: $event->document->number,
-            isCreditNote: $event->document->type === 'credit_note',
-            hostedUrl: $event->document->hostedUrl,
-            pdfUrl: $event->document->pdfUrl,
-            pdfDisk: $event->pdfDisk,   // attach with Attachment::fromStorageDisk($pdfDisk, $pdfPath) when set
-            pdfPath: $event->pdfPath,
-        ));
-    }
-}
-```
+`PaymentRefunded` carries `RefundedPaymentData`: `providerPaymentId` (the PaymentIntent id), `amountRefunded` (everything refunded on the payment so far, in minor units) and `isFullyRefunded`. See [Refunds](Refunds.md).
 
 ### Tenancy in listeners
 
@@ -200,7 +168,7 @@ class SyncPaymentOnCheckoutUpdated
             $payment = Payment::query()->where('provider_checkout_id', $event->providerCheckoutId)->first();
 
             if ($payment !== null) {
-                SyncPaymentAction::make()->handle($payment); // fetch checkout, mark paid, invoice
+                SyncPaymentAction::make()->handle($payment); // fetch the checkout, mark paid
             }
         });
     }
@@ -220,10 +188,10 @@ Create two event destinations (Stripe dashboard → Developers → Webhooks → 
 | Events from | Connected accounts | Your account |
 | Payload style | Snapshot | Thin |
 | API version | the version your `stripe-php` uses | n/a |
-| Events | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` | `v2.core.account.updated` and the `v2.core.account[...]` events you need, such as requirement and capability status updates |
+| Events | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded` | `v2.core.account.updated` and the `v2.core.account[...]` events you need, such as requirement and capability status updates |
 | Signing secret → | `STRIPE_WEBHOOK_SECRET` | `STRIPE_THIN_WEBHOOK_SECRET` |
 
-Any `checkout.session.*` type produces `PaymentCheckoutUpdated`; any type starting with `v2.core.account` triggers an account sync. Other types are stored and skipped, so subscribing to extra events only costs storage.
+Any `checkout.session.*` type produces `PaymentCheckoutUpdated`; `charge.refunded` produces `PaymentRefunded`; any type starting with `v2.core.account` triggers an account sync. Other types are stored and skipped, so subscribing to extra events only costs storage.
 
 ### Local development with the Stripe CLI
 
@@ -232,7 +200,7 @@ Forward both streams to your local app:
 ```bash
 stripe listen \
   --forward-connect-to http://localhost:8000/payments/webhooks/stripe \
-  --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed
+  --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded
 
 stripe listen \
   --forward-thin-to http://localhost:8000/payments/webhooks/stripe \

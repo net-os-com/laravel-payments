@@ -11,7 +11,5 @@ class CheckoutLineItemData extends Data
         /** Minor units, incl. tax. */
         public int $unitAmount,
         public int $quantity = 1,
-        /** Inclusive tax rate when tax is calculated locally; null when the provider calculates it. */
-        public ?float $taxPercentage = null,
     ) {}
 }

@@ -36,7 +36,7 @@ Only `StripeAccountDriver` implements it. Get it with `Payments::accounts($conte
 | `display_name`, `contact_email`, `metadata` | from `CreateAccountData` | |
 | `include` | `configuration.merchant`, `identity`, `requirements` | Needed to map the response. |
 
-Checkouts and refunds are **direct charges** on that account: every call passes `['stripe_account' => $accountId]`. The platform takes no application fee in the current code.
+Checkouts are **direct charges** on that account: every call passes `['stripe_account' => $accountId]`. The platform takes no application fee in the current code.
 
 ## Creating an account
 
@@ -98,7 +98,7 @@ SyncPaymentAccountAction::make()->handle($account, $data); // no extra API call 
 ## Onboarding link
 
 ```php
-$context = PaymentContext::forAccount(Provider::STRIPE, $account->provider_account_id);
+$context = $context->withAccount($account->provider_account_id);
 
 $url = Payments::accounts($context)->onboardingUrl(
     $context,
@@ -192,10 +192,10 @@ Status, first match wins:
 SyncPaymentAccountAction::make()->handle(PaymentAccount $account, ?ProviderAccountData $data = null): PaymentAccount
 ```
 
-1. Builds `PaymentContext::forAccount($account->provider, $account->provider_account_id)`.
+1. Builds `new PaymentContext($account->provider, $account->provider_account_id)`.
 2. Uses `$data` when given, otherwise calls `retrieve()`.
 3. Fills `status`, `business_name`, `email`, `capabilities`, `requirements_due`, `synced_at = now()`.
-   - When the local row has `deactivated_at`, `status` stays `DEACTIVATED` whatever the provider says.
+   - When the `payment_accounts` row has `deactivated_at`, `status` stays `DEACTIVATED` whatever the provider says.
 4. Sets `activated_at = now()` the first time the provider reports `ACTIVE`.
 5. Saves and dispatches `PaymentAccountUpdated`.
 
@@ -222,8 +222,12 @@ $config = Payments::accounts($context)->configuration($context); // AccountConfi
 | `supportEmail`, `supportPhone`, `supportUrl` | `configuration.merchant.support.*` |
 | `locales` | `defaults.locales` |
 | `currency` | `defaults.currency` |
+| `taxStatus` | `status` of the account's Stripe Tax settings (`tax.settings.retrieve` on the connected account), e.g. `active` or `pending` |
+| `taxRegistrationCountries` | Upper-cased countries of the account's active Stripe Tax registrations (`tax.registrations.all` with `status: active`, all pages), without duplicates |
 
-An app can compare this with its own standard and offer to fix differences (the reference app's "configuration check" does this; see [Host App Integration](Host-App-Integration.md)).
+`configuration()` makes three Stripe calls: the account (with `configuration.merchant` and `defaults`), the tax settings and the tax registrations. See [Tax](Tax.md).
+
+An app can compare this with its own standard and offer to fix differences.
 
 ### Updating branding
 

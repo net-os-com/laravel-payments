@@ -2,91 +2,76 @@
 
 [Home](Home.md) › Refunds
 
-## Contract
+The package does not start refunds. The account holder refunds a payment in their Stripe dashboard, fully or partly, and the package tells the app about it.
+
+## From Stripe to the app
+
+1. The account holder refunds the payment in Stripe. Checkouts are direct charges on the connected account, so the money comes out of that account's balance.
+2. Stripe sends `charge.refunded` to the snapshot event destination of connected accounts. Subscribe that destination to the event (see [Webhooks](Webhooks.md#event-destinations)).
+3. `StripeWebhookDriver::refundedPayment()` maps the charge in the event to `RefundedPaymentData`.
+4. `ProcessWebhookEventJob` dispatches `NetOS\Payments\Events\PaymentRefunded`.
+
+## PaymentRefunded
+
+| Property | Type | Meaning |
+| --- | --- | --- |
+| `provider` | `Provider` | |
+| `providerAccountId` | `string` | The connected account the payment was made on. |
+| `refund` | `RefundedPaymentData` | See below. |
+
+`RefundedPaymentData`:
+
+| Property | Type | Stripe source |
+| --- | --- | --- |
+| `providerPaymentId` | `string` | The charge's `payment_intent` (`pi_...`): the same id as `ProviderCheckoutData::$providerPaymentId`. |
+| `amountRefunded` | `int` | `charge.amount_refunded`, minor units. **Everything refunded on the payment so far**, not only this refund. |
+| `isFullyRefunded` | `bool` | `charge.refunded`: nothing is left to refund. |
+
+A `charge.refunded` event whose charge has no PaymentIntent id is stored and skipped.
+
+## What the host app does
 
 ```php
-interface IssuesRefunds
+use NetOS\Payments\Events\PaymentRefunded;
+use NetOS\Payments\Models\PaymentAccount;
+
+class UpdatePaymentOnRefunded
 {
-    /** Returns money of a payment to the customer; the whole payment when no amount is given. */
-    public function refund(PaymentContext $context, string $providerPaymentId, ?int $amount = null): ProviderRefundData;
+    public function handle(PaymentRefunded $event): void
+    {
+        $account = PaymentAccount::query()
+            ->where('provider', $event->provider)
+            ->where('provider_account_id', $event->providerAccountId)
+            ->first();
+
+        if (! $account?->owner instanceof Tenant) {
+            return;
+        }
+
+        $account->owner->run(function () use ($event): void {
+            Payment::query()
+                ->where('provider_payment_id', $event->refund->providerPaymentId)
+                ->update([
+                    'refunded_amount' => $event->refund->amountRefunded,
+                    'status' => $event->refund->isFullyRefunded ? 'refunded' : 'paid',
+                ]);
+        });
+    }
 }
 ```
 
-Picked by `$context->provider`. Only `StripeRefundDriver` exists.
-
-## Stripe
-
-```php
-$refund = Payments::refunds($context)->refund($context, $providerPaymentId);         // full
-$refund = Payments::refunds($context)->refund($context, $providerPaymentId, 500);    // 5.00 in minor units
-```
-
-`StripeRefundDriver::refund()` calls `refunds.create(['payment_intent' => $providerPaymentId, 'amount' => $amount])` with `['stripe_account' => $context->requireAccount()]` (`amount` omitted when `null`). Because checkouts are direct charges on the connected account, the refund comes out of that account's balance. Stripe emails the refund receipt according to the account holder's email settings.
-
-`$providerPaymentId` is the PaymentIntent id from `ProviderCheckoutData::$providerPaymentId`.
-
-### ProviderRefundData
-
-| Property | Type | Notes |
-| --- | --- | --- |
-| `providerRefundId` | `string` | `re_...` |
-| `amount` | `int` | Minor units actually refunded. |
-| `status` | `string` | Stripe's status, e.g. `succeeded`, `pending`, `failed`. |
-
-Stripe errors (`ApiErrorException`) are not caught. A `pending` refund can still fail later; the package does not listen to refund webhooks (`charge.refund.updated`, `refund.*`), so the app does not hear about it unless it adds that itself.
-
-## The account to refund on
-
-Use the account the payment was made on, not the merchant's current account:
-
-```php
-$context = app(ResolvesPaymentContext::class)->current()->withAccount($payment->provider_account_id);
-```
+- **Find the payment by `providerPaymentId`.** Store `ProviderCheckoutData::$providerPaymentId` on the app's payment record when the checkout is paid.
+- **Set the refunded amount, do not add to it.** `amountRefunded` is cumulative, so setting it makes a redelivered event harmless.
+- **Decide what a refund means in the app**: cancel the booking, free the desk, notify someone. The package knows nothing about what was paid for.
+- **Switch to the owner yourself.** The job runs without tenancy, like every webhook listener. See [Webhooks](Webhooks.md#tenancy-in-listeners).
 
 ## Refunds and invoices
 
-| Invoicing source of the payment | What to do after the refund |
-| --- | --- |
-| `stripe` | Call `creditNote($context, $invoiceReference, $refund->amount, $refund->providerRefundId)`. It creates a Stripe credit note linked to the refund (so Stripe does not refund again) and dispatches `PaymentInvoiceIssued`, because Stripe does not email credit notes. |
-| `local` | Call `creditNote($context, $invoiceReference, $refund->amount)`. It creates a credit note document with its own number, sets the invoice to `partially_credited` or `credited`, renders the PDF on the queue and then dispatches `PaymentInvoiceIssued`. |
-
-Both return the credit note as `InvoiceData` (`type = credit_note`). The amount may not exceed what is left to credit on the invoice. See [Invoices](Invoices.md#crediting).
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Admin
-    participant App as Host app
-    participant Pkg as Payments facade
-    participant Stripe
-    participant DB as payment_invoices
-    participant Q as RenderInvoicePdfJob
-
-    Admin->>App: refund payment
-    App->>App: context = current()->withAccount(payment account)<br/>->withInvoicingSource(payment source)
-    App->>Pkg: refunds(ctx)->refund(ctx, providerPaymentId)
-    Pkg->>Stripe: POST refunds {payment_intent} (Stripe-Account)
-    Stripe-->>Pkg: refund
-    Pkg-->>App: ProviderRefundData
-    App->>App: store refund id, amount, status
-    alt invoice source local
-        App->>Pkg: invoices(ctx)->creditNote(ctx, reference, amount)
-        Pkg->>DB: insert credit note (CN series), update invoice credited_amount + status
-        Pkg-)Q: dispatch after commit
-        Q-->>App: PaymentInvoiceIssued (after the PDF is stored)
-    else invoice source stripe
-        App->>Pkg: invoices(ctx)->creditNote(ctx, reference, amount, refundId)
-        Pkg->>Stripe: POST credit_notes {invoice, amount, refunds} (Stripe-Account)
-        Pkg-->>App: PaymentInvoiceIssued
-    end
-    App->>Pkg: invoices(ctx)->find(ctx, reference)
-    Note over App: invoice status partially_credited or credited
-    Note over App: mail the credit note on PaymentInvoiceIssued
-```
+The package creates no credit notes. When the account holder refunds on the invoice in Stripe, Stripe adds a credit note to it, and `Payments::invoices()->find()` then reports `partially_credited` or `credited`. Call `find()` again after `PaymentRefunded` if the app shows the invoice status. See [Invoices](Invoices.md#status).
 
 ## Not included
 
-- No refund records in the package's tables; the app stores what it needs.
-- No local refund driver.
-- No partial-refund bookkeeping beyond what the app stores, the credit notes and `credited_amount` on local invoices.
-- No discount code un-redeeming: a refunded one-time code stays used.
+- No refund call from the app. To offer one, link the account holder to their dashboard (`Payments::accounts($context)->dashboardUrl($context)`).
+- Only `charge.refunded` is handled. A refund that fails or is canceled afterwards is not reported.
+- A refund does not change a discount code: a refunded one-time code stays used.
+- The package stores no refunds; the event is the only record besides the row in `payment_webhook_events`.

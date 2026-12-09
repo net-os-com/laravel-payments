@@ -2,8 +2,6 @@
 
 namespace NetOS\Payments;
 
-use NetOS\Payments\Contracts\CalculatesTax;
-use NetOS\Payments\Contracts\IssuesRefunds;
 use NetOS\Payments\Contracts\ManagesAccounts;
 use NetOS\Payments\Contracts\ManagesDiscountCodes;
 use NetOS\Payments\Contracts\ProcessesCheckouts;
@@ -14,22 +12,18 @@ use NetOS\Payments\Managers\AccountManager;
 use NetOS\Payments\Managers\CheckoutManager;
 use NetOS\Payments\Managers\DiscountCodeManager;
 use NetOS\Payments\Managers\InvoiceManager;
-use NetOS\Payments\Managers\RefundManager;
-use NetOS\Payments\Managers\TaxManager;
 use NetOS\Payments\Managers\WebhookManager;
 
 /**
- * The entry point of the package: one manager per capability. Payment capabilities follow the context's provider;
- * invoicing, tax and discount codes follow the context's source for that capability (stripe or local).
+ * The entry point of the package: one manager per capability. Accounts, checkouts and webhooks follow the context's
+ * provider; invoices and discount codes follow the driver set in config('payments.drivers').
  */
 class Payments
 {
     public function __construct(
         private readonly AccountManager $accounts,
         private readonly CheckoutManager $checkouts,
-        private readonly RefundManager $refunds,
         private readonly InvoiceManager $invoices,
-        private readonly TaxManager $tax,
         private readonly DiscountCodeManager $discountCodes,
         private readonly WebhookManager $webhooks,
     ) {}
@@ -44,24 +38,14 @@ class Payments
         return $this->checkouts->driver($context->provider->value);
     }
 
-    public function refunds(PaymentContext $context): IssuesRefunds
+    public function invoices(): ProvidesInvoices
     {
-        return $this->refunds->driver($context->provider->value);
+        return $this->invoices->driver();
     }
 
-    public function invoices(PaymentContext $context): ProvidesInvoices
+    public function discounts(): ManagesDiscountCodes
     {
-        return $this->invoices->driver($context->sources->invoicing->value);
-    }
-
-    public function tax(PaymentContext $context): CalculatesTax
-    {
-        return $this->tax->driver($context->sources->tax->value);
-    }
-
-    public function discounts(PaymentContext $context): ManagesDiscountCodes
-    {
-        return $this->discountCodes->driver($context->sources->discounts->value);
+        return $this->discountCodes->driver();
     }
 
     public function webhooks(Provider $provider = Provider::STRIPE): TranslatesWebhooks

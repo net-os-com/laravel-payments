@@ -7,8 +7,8 @@ use NetOS\Payments\Data\ProviderCheckoutData;
 use NetOS\Payments\PaymentContext;
 
 /**
- * A hosted payment page on the merchant's account. What it adds (invoice, tax, discount codes) follows the context's
- * capability sources.
+ * A hosted payment page on the merchant's account. The provider calculates the tax, applies the discount code and
+ * creates the invoice.
  */
 interface ProcessesCheckouts
 {

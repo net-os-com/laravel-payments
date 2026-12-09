@@ -6,51 +6,45 @@
 
 | Layer | Namespace | Role |
 | --- | --- | --- |
-| Entry point | `NetOS\Payments\Payments`, facade `NetOS\Payments\Facades\Payments` | One method per capability; picks the driver from the context. |
+| Entry point | `NetOS\Payments\Payments`, facade `NetOS\Payments\Facades\Payments` | One method per capability; returns the capability's driver. |
 | Managers | `NetOS\Payments\Managers\*` | One `Illuminate\Support\Manager` per capability; creates and caches drivers. |
-| Contracts | `NetOS\Payments\Contracts\*` | The interface every driver of a capability implements, plus the two contracts the host app implements. |
-| Drivers | `NetOS\Payments\Drivers\Stripe\*`, `NetOS\Payments\Drivers\Local\*` | Talk to the provider or to the package's own tables. |
+| Contracts | `NetOS\Payments\Contracts\*` | The interface every driver of a capability implements, plus `ResolvesPaymentContext`, which the host app implements. |
+| Drivers | `NetOS\Payments\Drivers\Stripe\*` | Talk to Stripe. |
 | Data | `NetOS\Payments\Data\*` | `spatie/laravel-data` DTOs in and out of drivers. |
-| Enums | `NetOS\Payments\Enums\*` | Provider, sources, profiles, statuses, code types. |
+| Enums | `NetOS\Payments\Enums\*` | Provider, statuses, code types. |
 | Models | `NetOS\Payments\Models\*` | Eloquent models of the package's tables, on the central or tenant connection. |
 | Webhooks | `Http\Controllers\WebhookController`, `Jobs\ProcessWebhookEventJob` | Receive, store and process provider events. |
-| Documents | `Http\Controllers\DocumentController`, `Jobs\RenderInvoicePdfJob`, view `payments::invoices.document` | Render local invoices and credit notes to PDF and serve them on signed routes. |
-| Support | `NetOS\Payments\Support\DocumentNumberer`, `NetOS\Payments\Support\LocalDocumentPresenter` | Gapless numbering per series and year; a local document as `InvoiceData` with signed links. |
 | Actions | `NetOS\Payments\Actions\SyncPaymentAccountAction` | Copies the provider's account state to `payment_accounts`. |
-| Events | `NetOS\Payments\Events\*` | `PaymentCheckoutUpdated`, `PaymentAccountUpdated`, `PaymentInvoiceIssued` for the host app. |
-| Exceptions | `NetOS\Payments\Exceptions\*` | `AccountNotConnectedException`, `HandledByCheckoutException`. |
+| Events | `NetOS\Payments\Events\*` | `PaymentCheckoutUpdated`, `PaymentRefunded`, `PaymentAccountUpdated` for the host app. |
+| Exceptions | `NetOS\Payments\Exceptions\AccountNotConnectedException` | Thrown when a call needs an account and the context has none. |
 | Console | `NetOS\Payments\Console\RetryWebhookEventsCommand` | `payments:retry-webhooks`, requeues failed or unprocessed webhook events. |
 
 ## The entry point
 
-`NetOS\Payments\Payments` is a singleton that receives the seven managers through its constructor. The facade `Payments` proxies to it.
+`NetOS\Payments\Payments` is a singleton that receives the five managers through its constructor. The facade `Payments` proxies to it.
 
 ```php
 class Payments
 {
     public function accounts(PaymentContext $context): ManagesAccounts;      // by provider
     public function checkouts(PaymentContext $context): ProcessesCheckouts;  // by provider
-    public function refunds(PaymentContext $context): IssuesRefunds;         // by provider
-    public function invoices(PaymentContext $context): ProvidesInvoices;     // by sources->invoicing
-    public function tax(PaymentContext $context): CalculatesTax;             // by sources->tax
-    public function discounts(PaymentContext $context): ManagesDiscountCodes;// by sources->discounts
+    public function invoices(): ProvidesInvoices;                            // by config
+    public function discounts(): ManagesDiscountCodes;                       // by config
     public function webhooks(Provider $provider = Provider::STRIPE): TranslatesWebhooks;
 }
 ```
 
-The context is used twice: once to pick the driver, and again as the first argument of every driver method. The driver uses it for the account id, the sources (the checkout driver reads all three), the issuer and the `urlParameters` of signed document links.
+`accounts()` and `checkouts()` use the context to pick the driver. Every driver method of accounts, checkouts, invoices and discount codes takes the context again as its first argument and reads the account id from it.
 
 ## One manager per capability
 
-| Manager | Default driver | Drivers (`create{Name}Driver`) | Constructor input |
+| Manager | Driver name comes from | Drivers (`create{Name}Driver`) | Constructor input |
 | --- | --- | --- | --- |
-| `AccountManager` | `stripe` | `stripe` → `StripeAccountDriver` | `StripeClient`, `payments.stripe.country`, `payments.stripe.currency` |
-| `CheckoutManager` | `stripe` | `stripe` → `StripeCheckoutDriver` | `StripeClient`, `new StripeTaxRates($stripe, payments.stripe.country)` |
-| `RefundManager` | `stripe` | `stripe` → `StripeRefundDriver` | `StripeClient` |
-| `InvoiceManager` | `stripe` | `stripe` → `StripeInvoiceDriver`, `local` → `LocalInvoiceDriver` | `StripeClient`; `DocumentNumberer`, `LocalDocumentPresenter`, `payments.local.invoice_number_prefix`, `payments.local.credit_note_number_prefix` |
-| `TaxManager` | `stripe` | `stripe` → `StripeTaxDriver`, `local` → `LocalTaxDriver` | none; `payments.local.tax_country` |
-| `DiscountCodeManager` | `stripe` | `stripe` → `StripeDiscountCodeDriver`, `local` → `LocalDiscountCodeDriver` | `StripeClient`; none |
-| `WebhookManager` | `stripe` | `stripe` → `StripeWebhookDriver` | `payments.stripe.webhook_secrets.snapshot`, `.thin` |
+| `AccountManager` | `$context->provider->value` | `stripe` → `StripeAccountDriver` | `StripeClient`, `payments.stripe.country`, `payments.stripe.currency` |
+| `CheckoutManager` | `$context->provider->value` | `stripe` → `StripeCheckoutDriver` | `StripeClient` |
+| `InvoiceManager` | `payments.drivers.invoices` (default `stripe`) | `stripe` → `StripeInvoiceDriver` | `StripeClient` |
+| `DiscountCodeManager` | `payments.drivers.discount_codes` (default `stripe`) | `stripe` → `StripeDiscountCodeDriver` | `StripeClient` |
+| `WebhookManager` | `$provider->value` (the route segment) | `stripe` → `StripeWebhookDriver` | `payments.stripe.webhook_secrets.snapshot`, `.thin` |
 
 Because they extend `Illuminate\Support\Manager`:
 
@@ -58,46 +52,37 @@ Because they extend `Illuminate\Support\Manager`:
 - drivers must therefore be stateless across merchants, which is why everything merchant-specific comes in through `PaymentContext`;
 - custom drivers can be added with `extend()` (see [Extending](Extending.md)).
 
-`StripeClient` is a container singleton built once from `payments.stripe.secret`. Checkout, refund, invoice, discount code and tax rate calls on connected accounts pass `['stripe_account' => $accountId]` per request, so one client serves all merchants. Accounts v2 calls are made as the platform with the account id as an argument (`accounts->retrieve`, `accounts->update`, `accountLinks->create(['account' => ...])`), and the logo upload for branding is a platform-owned file.
+`StripeClient` is a container singleton built once from `payments.stripe.secret`. Checkout, invoice and discount code calls, and the tax settings and registrations the account driver reads, pass `['stripe_account' => $accountId]` per request, so one client serves all merchants. Accounts v2 calls are made as the platform with the account id as an argument (`accounts->retrieve`, `accounts->update`, `accountLinks->create(['account' => ...])`), and the logo upload for branding is a platform-owned file.
 
 ## How a driver is picked
 
 ```mermaid
 flowchart TD
-    Call["Payments::X($context)"] --> Kind{Capability}
-    Kind -->|accounts, checkouts, refunds| Prov["$context->provider->value"]
-    Kind -->|invoices| Inv["$context->sources->invoicing->value"]
-    Kind -->|tax| Tax["$context->sources->tax->value"]
-    Kind -->|discounts| Disc["$context->sources->discounts->value"]
+    Call["Payments::X(...)"] --> Kind{Capability}
+    Kind -->|accounts, checkouts| Prov["$context->provider->value"]
+    Kind -->|invoices| Inv["config('payments.drivers.invoices')"]
+    Kind -->|discounts| Disc["config('payments.drivers.discount_codes')"]
     Kind -->|webhooks| WP["$provider->value (route segment)"]
-    Prov & Inv & Tax & Disc & WP --> Mgr["Manager::driver(name)"]
+    Prov & Inv & Disc & WP --> Mgr["Manager::driver(name)"]
     Mgr --> Cached{Cached?}
     Cached -->|yes| Driver[Driver instance]
-    Cached -->|no| Create["create{Name}Driver()"] --> Driver
+    Cached -->|no| Create["create{Name}Driver() or the extend() callback"] --> Driver
 ```
 
-Payment capabilities (accounts, checkouts, refunds) always run at the provider. Only invoicing, tax and discount codes can be `local`. Note that a `CapabilitySource` value (`stripe`) and a `Provider` value (`stripe`) are both used as manager driver names, so the `stripe` source maps onto the Stripe driver of that capability.
+Accounts, checkouts and webhooks follow the provider, so they change per context. Invoices and discount codes follow config, so one driver serves the whole application.
 
-## How sources change what the provider does
+## What the checkout does
 
-The sources are read in two places:
+Tax, discount codes and invoices are not separate steps around the checkout: `StripeCheckoutDriver::create()` turns them on inside every Checkout Session.
 
-1. `Payments` picks the invoices, tax and discount driver from them.
-2. `StripeCheckoutDriver::create()` reads all three to build the Checkout Session:
+| Concern | In the session |
+| --- | --- |
+| Tax | `automatic_tax.enabled` (Stripe Tax); every price has `tax_behavior: inclusive`. |
+| Discount code | `discounts: [{ promotion_code }]` when `CreateCheckoutData::$providerPromotionCodeId` is given. Stripe's own code field is never offered. |
+| Invoice | `invoice_creation.enabled`; Stripe creates, numbers and emails it. |
+| Billing details | `billing_address_collection: required` and `tax_id_collection.enabled`; returned as `ProviderCheckoutData::$customer`. |
 
-| Source | `stripe` | `local` |
-| --- | --- | --- |
-| Invoicing | `invoice_creation.enabled` | No invoice in Checkout; the app issues one later with `LocalInvoiceDriver`. |
-| Tax | `automatic_tax.enabled` (Stripe Tax) | Each line item gets an inclusive Stripe tax rate from its `taxPercentage`, which is required. |
-| Discounts | The given promotion code in `discounts`; without one, no discount (Stripe's own code field is never offered) | Nothing; the app sends already-lowered line items. |
-
-Whatever the sources, every session sets `customer_creation: always`, `billing_address_collection: required` and `tax_id_collection.enabled`, so `ProviderCheckoutData::$customer` holds the customer's billing details for either invoicing source.
-
-The drivers of invoices, tax and discounts report this with `isHandledByCheckout()`. The app uses that to decide whether to do the work itself.
-
-## The validity rule
-
-Local invoicing needs local tax and local discounts, because a local invoice is built from amounts the app knows before the checkout. `CapabilitySourcesData::problem()` enforces it; the app calls `assertAllowed()` when it builds a context. See [Payment Context](Payment-Context.md).
+See [Checkout](Checkout.md).
 
 ## Request lifecycles
 
@@ -112,35 +97,44 @@ sequenceDiagram
     participant Stripe
     participant WH as WebhookController
     participant Job as ProcessWebhookEventJob
-    participant Pdf as RenderInvoicePdfJob
 
-    App->>Pkg: discounts(ctx)->validate(ctx, code, reference)
-    App->>Pkg: tax(ctx)->calculate(ctx, lines) (local tax only)
-    App->>Pkg: discounts(ctx)->reserve(ctx, code, reference, expiresAt)
+    App->>Pkg: discounts()->validate(ctx, code)
     App->>Pkg: checkouts(ctx)->create(ctx, CreateCheckoutData)
     Pkg->>Stripe: checkout.sessions.create (stripe_account)
     Stripe-->>Pkg: Session
     Pkg-->>App: ProviderCheckoutData (url)
     App-->>Customer: redirect to url
     Customer->>Stripe: pays
+    Stripe-->>Customer: invoice and receipt by email
     Stripe->>WH: checkout.session.completed (snapshot)
     WH->>WH: verify, store payment_webhook_events
     WH->>Job: dispatch (payments queue)
     WH-->>Stripe: 204
     Job->>App: PaymentCheckoutUpdated
     App->>Pkg: checkouts(ctx)->fetch(ctx, id)
-    App->>Pkg: discounts(ctx)->redeem(ctx, code) (ends the hold)
-    alt invoicing = stripe
-        App->>Pkg: invoices(ctx)->find(ctx, providerInvoiceId)
-    else invoicing = local
-        App->>Pkg: invoices(ctx)->issue(ctx, IssueInvoiceData)
-        Pkg->>Pdf: dispatch (payments queue)
-        Pdf->>App: PaymentInvoiceIssued
-        App-->>Customer: mail with the invoice
-    end
+    App->>Pkg: discounts()->syncRedemptions(ctx, code)
+    App->>Pkg: invoices()->find(ctx, providerInvoiceId)
 ```
 
-When the checkout expires instead, the app calls `discounts(ctx)->release(ctx, code, reference)`.
+### A refund
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Holder as Account holder
+    participant Stripe
+    participant WH as WebhookController
+    participant Job as ProcessWebhookEventJob
+    participant App as Host app
+
+    Holder->>Stripe: refunds the payment in the dashboard
+    Stripe->>WH: charge.refunded (snapshot)
+    WH->>WH: verify, store
+    WH->>Job: dispatch
+    Job->>Job: refundedPayment(event)
+    Job->>App: PaymentRefunded
+    App->>App: update its own payment record
+```
 
 ### Account updates
 
@@ -166,9 +160,6 @@ sequenceDiagram
 ## Statelessness and long-running workers
 
 - Drivers keep no per-merchant state. `PaymentContext` is a `final readonly` class.
-- `StripeTaxRates` remembers tax rate ids keyed by connected account and percentage, so its cache cannot mix merchants. It lives as long as the checkout driver, which the `CheckoutManager` singleton keeps for the lifetime of the process.
-- `LocalTaxDriver::calculate()` caches rates per category only inside one call.
-- `DocumentNumberer` and `LocalDocumentPresenter` hold no state; `RenderInvoicePdfJob` receives the document id and the context's `urlParameters`.
 - The `StripeClient` singleton holds only the platform secret.
 
 This is what makes the package safe to use from Octane workers and queue workers that serve many tenants.
@@ -178,30 +169,24 @@ This is what makes the package safe to use from Octane workers and queue workers
 ```
 config/payments.php
 database/migrations/                    central: payment_accounts, payment_webhook_events
-database/migrations/tenant/             tenant: payment_discount_codes, payment_tax_rates, payment_invoices,
-                                        payment_document_sequences (+ document and reservation columns)
-resources/views/invoices/document.blade.php   invoice and credit note (page and PDF)
+database/migrations/tenant/             tenant: payment_discount_codes
 routes/webhooks.php                     POST {webhook_path}/{provider}
-routes/documents.php                    GET {documents_prefix}/{document}, GET {documents_prefix}/{document}/pdf
 src/
   Actions/SyncPaymentAccountAction.php
   Console/RetryWebhookEventsCommand.php payments:retry-webhooks
-  Contracts/                            9 interfaces
-  Data/                                 19 DTOs
-  Drivers/Concerns/ValidatesDiscountCodes.php
-  Drivers/Local/                        invoices, tax, discount codes
-  Drivers/Stripe/                       accounts, checkout, discounts, invoices, refunds, tax, tax rates, webhooks
-  Enums/                                7 enums
+  Contracts/                            6 interfaces
+  Data/                                 14 DTOs
+  Drivers/Stripe/                       accounts, checkout, discount codes, invoices, webhooks
+  Enums/                                5 enums
   Events/                               3 events
-  Exceptions/                           2 exceptions
+  Exceptions/AccountNotConnectedException.php
   Facades/Payments.php
-  Http/Controllers/                     WebhookController, DocumentController
-  Jobs/                                 ProcessWebhookEventJob, RenderInvoicePdfJob
-  Managers/                             7 managers
-  Models/                               6 models + UsesTenantConnection
+  Http/Controllers/WebhookController.php
+  Jobs/ProcessWebhookEventJob.php
+  Managers/                             5 managers
+  Models/                               3 models + UsesTenantConnection
   PaymentContext.php
   Payments.php
   PaymentsServiceProvider.php
-  Support/                              DocumentNumberer, LocalDocumentPresenter
 tests/                                  Pest suite, see Testing
 ```

@@ -5,6 +5,7 @@ namespace NetOS\Payments\Drivers\Stripe;
 use Illuminate\Http\Request;
 use NetOS\Payments\Contracts\TranslatesWebhooks;
 use NetOS\Payments\Data\ProviderEventData;
+use NetOS\Payments\Data\RefundedPaymentData;
 use NetOS\Payments\Enums\Provider;
 use Stripe\Webhook;
 use UnexpectedValueException;
@@ -68,6 +69,26 @@ class StripeWebhookDriver implements TranslatesWebhooks
         $id = $event->payload['data']['object']['id'] ?? null;
 
         return is_string($id) ? $id : null;
+    }
+
+    public function refundedPayment(ProviderEventData $event): ?RefundedPaymentData
+    {
+        if ($event->type !== 'charge.refunded') {
+            return null;
+        }
+
+        $charge = $event->payload['data']['object'] ?? [];
+        $paymentIntentId = $charge['payment_intent'] ?? null;
+
+        if (! is_string($paymentIntentId)) {
+            return null;
+        }
+
+        return new RefundedPaymentData(
+            providerPaymentId: $paymentIntentId,
+            amountRefunded: (int) ($charge['amount_refunded'] ?? 0),
+            isFullyRefunded: (bool) ($charge['refunded'] ?? false),
+        );
     }
 
     public function isAccountEvent(string $type): bool

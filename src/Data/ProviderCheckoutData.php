@@ -24,5 +24,6 @@ class ProviderCheckoutData extends Data
         public array $metadata = [],
         /** The billing details entered at checkout; null until the customer completed them. */
         public ?CustomerDetailsData $customer = null,
+        public ?string $providerCustomerId = null,
     ) {}
 }

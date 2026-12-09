@@ -11,14 +11,12 @@ return new class () extends Migration {
     }
 
     /**
-     * Discount codes of both sources. A Stripe code mirrors a coupon with a promotion code; a local code exists only
-     * here. The mirror keeps what Stripe has no field for: the description and the start date.
+     * The mirror of a discount code at the provider: for Stripe, a coupon with its promotion code.
      */
     public function up(): void
     {
         Schema::create('payment_discount_codes', function (Blueprint $table): void {
             $table->id();
-            $table->string('source');
             $table->string('name');
             $table->string('description')->nullable();
             $table->string('code')->unique();
@@ -26,10 +24,10 @@ return new class () extends Migration {
             $table->unsignedTinyInteger('percent_off');
             $table->date('valid_from');
             $table->date('valid_until')->nullable();
-            $table->string('provider')->nullable();
-            $table->string('provider_account_id')->nullable();
-            $table->string('provider_discount_id')->nullable();
-            $table->string('provider_coupon_id')->nullable();
+            $table->string('provider');
+            $table->string('provider_account_id');
+            $table->string('provider_coupon_id');
+            $table->string('provider_promotion_code_id');
             $table->unsignedInteger('times_redeemed')->default(0);
             $table->unsignedBigInteger('created_by')->nullable();
             $table->timestamp('deactivated_at')->nullable();

@@ -4,7 +4,6 @@ use Carbon\CarbonImmutable;
 use NetOS\Payments\Data\CheckoutLineItemData;
 use NetOS\Payments\Data\CreateCheckoutData;
 use NetOS\Payments\Enums\CheckoutStatus;
-use NetOS\Payments\Enums\PaymentProfile;
 use NetOS\Payments\Facades\Payments;
 
 function stripeSession(array $overrides = []): array
@@ -20,13 +19,13 @@ function stripeSession(array $overrides = []): array
 function checkoutData(array $overrides = []): CreateCheckoutData
 {
     return new CreateCheckoutData(
-        lineItems: $overrides['lineItems'] ?? [new CheckoutLineItemData('Desk', 2400, taxPercentage: 21.0)],
+        lineItems: $overrides['lineItems'] ?? [new CheckoutLineItemData('Desk', 2400)],
         currency: 'eur',
         customerEmail: 'guest@example.com',
         successUrl: 'https://app.example/success',
         cancelUrl: 'https://app.example/cancel',
         expiresAt: $overrides['expiresAt'] ?? CarbonImmutable::now()->addMinutes(31),
-        providerDiscountId: $overrides['providerDiscountId'] ?? null,
+        providerPromotionCodeId: $overrides['providerPromotionCodeId'] ?? null,
         description: 'Desk booking',
         metadata: ['payment_uuid' => 'p-1'],
     );
@@ -34,61 +33,32 @@ function checkoutData(array $overrides = []): CreateCheckoutData
 
 beforeEach(function (): void {
     $this->stripe->on('POST /v1/checkout/sessions', stripeSession());
-    $this->stripe->on('GET /v1/tax_rates', ['object' => 'list', 'url' => '/v1/tax_rates', 'has_more' => false, 'data' => []]);
-    $this->stripe->on('POST /v1/tax_rates', ['id' => 'txr_21', 'object' => 'tax_rate', 'percentage' => 21, 'country' => 'NL']);
 });
 
-it('asks every source for billing details so local invoices can print them', function (PaymentProfile $profile): void {
-    $ctx = $this->context($profile);
+it('lets Stripe calculate tax, apply the code and create the invoice on the connected account', function (): void {
+    $ctx = $this->context();
 
-    Payments::checkouts($ctx)->create($ctx, checkoutData());
+    Payments::checkouts($ctx)->create($ctx, checkoutData(['providerPromotionCodeId' => 'promo_1']));
 
-    $params = $this->stripe->last('POST', '/v1/checkout/sessions')['params'];
-    expect($params['billing_address_collection'])->toBe('required')
+    $request = $this->stripe->last('POST', '/v1/checkout/sessions');
+    $params = $request['params'];
+    expect($params['invoice_creation']['enabled'])->toBe('true')
+        ->and($params['automatic_tax'])->toBe(['enabled' => 'true'])
+        ->and($params['line_items'][0]['price_data']['tax_behavior'])->toBe('inclusive')
+        ->and($params['discounts'])->toBe([['promotion_code' => 'promo_1']])
+        ->and($params['billing_address_collection'])->toBe('required')
         ->and($params['tax_id_collection'])->toBe(['enabled' => 'true'])
         ->and($params['customer_creation'])->toBe('always')
         ->and($params['payment_intent_data']['receipt_email'])->toBe('guest@example.com')
-        ->and($params)->not->toHaveKey('allow_promotion_codes');
-})->with(PaymentProfile::cases());
-
-it('lets Stripe invoice and calculate tax when Stripe manages them', function (): void {
-    $ctx = $this->stripeContext();
-
-    Payments::checkouts($ctx)->create($ctx, checkoutData(['providerDiscountId' => 'promo_1']));
-
-    $params = $this->stripe->last('POST', '/v1/checkout/sessions')['params'];
-    expect($params['invoice_creation']['enabled'])->toBe('true')
-        ->and($params['automatic_tax'])->toBe(['enabled' => 'true'])
-        ->and($params['line_items'][0])->not->toHaveKey('tax_rates')
-        ->and($params['discounts'])->toBe([['promotion_code' => 'promo_1']])
-        ->and($params['stripe_account'] ?? null)->toBeNull()
-        ->and($this->stripe->last('POST', '/v1/checkout/sessions')['headers'])->toContain('Stripe-Account: acct_test');
-});
-
-it('uses the application tax as inclusive rates and leaves invoicing to the application', function (): void {
-    $ctx = $this->localContext();
-
-    Payments::checkouts($ctx)->create($ctx, checkoutData(['providerDiscountId' => 'promo_ignored']));
-
-    $params = $this->stripe->last('POST', '/v1/checkout/sessions')['params'];
-    expect($params['line_items'][0]['tax_rates'])->toBe(['txr_21'])
-        ->and($params['line_items'][0]['price_data']['tax_behavior'])->toBe('inclusive')
-        ->and($params)->not->toHaveKey('invoice_creation')
-        ->and($params)->not->toHaveKey('automatic_tax')
-        ->and($params)->not->toHaveKey('discounts');
+        ->and($params)->not->toHaveKey('allow_promotion_codes')
+        ->and($request['headers'])->toContain('Stripe-Account: acct_test');
 });
 
 it('refuses an expiry Stripe does not accept', function (int $minutes): void {
-    $ctx = $this->localContext();
+    $ctx = $this->context();
 
     Payments::checkouts($ctx)->create($ctx, checkoutData(['expiresAt' => CarbonImmutable::now()->addMinutes($minutes)]));
 })->with([10, 25 * 60])->throws(InvalidArgumentException::class, 'between 30 minutes and 24 hours');
-
-it('refuses a line without tax percentage under the application tax', function (): void {
-    $ctx = $this->localContext();
-
-    Payments::checkouts($ctx)->create($ctx, checkoutData(['lineItems' => [new CheckoutLineItemData('Desk', 2400)]]));
-})->throws(InvalidArgumentException::class, 'Line "Desk" has no tax percentage.');
 
 it('maps a paid session with the billing details the customer entered', function (): void {
     $this->stripe->on('GET /v1/checkout/sessions/*', stripeSession([
@@ -99,7 +69,7 @@ it('maps a paid session with the billing details the customer entered', function
             'tax_ids' => [['type' => 'eu_vat', 'value' => 'NL000099998B57']],
         ],
     ]));
-    $ctx = $this->stripeContext();
+    $ctx = $this->context();
 
     $checkout = Payments::checkouts($ctx)->fetch($ctx, 'cs_test_1');
 
@@ -114,7 +84,7 @@ it('maps a paid session with the billing details the customer entered', function
 
 it('maps an expired session', function (): void {
     $this->stripe->on('POST /v1/checkout/sessions/*/expire', stripeSession(['status' => 'expired']));
-    $ctx = $this->stripeContext();
+    $ctx = $this->context();
 
     expect(Payments::checkouts($ctx)->expire($ctx, 'cs_test_1')->status)->toBe(CheckoutStatus::EXPIRED);
 });

@@ -19,7 +19,7 @@ class SyncPaymentAccountAction
 
     public function handle(PaymentAccount $account, ?ProviderAccountData $data = null): PaymentAccount
     {
-        $context = PaymentContext::forAccount($account->provider, $account->provider_account_id);
+        $context = new PaymentContext($account->provider, $account->provider_account_id);
         $data ??= Payments::accounts($context)->retrieve($context);
 
         $account->fill([

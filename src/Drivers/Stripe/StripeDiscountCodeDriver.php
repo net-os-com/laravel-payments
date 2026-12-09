@@ -2,11 +2,11 @@
 
 namespace NetOS\Payments\Drivers\Stripe;
 
-use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use NetOS\Payments\Contracts\ManagesDiscountCodes;
 use NetOS\Payments\Data\CreateDiscountCodeData;
-use NetOS\Payments\Drivers\Concerns\ValidatesDiscountCodes;
-use NetOS\Payments\Enums\CapabilitySource;
+use NetOS\Payments\Data\DiscountValidationData;
 use NetOS\Payments\Enums\DiscountCodeType;
 use NetOS\Payments\Enums\Provider;
 use NetOS\Payments\Models\PaymentDiscountCode;
@@ -20,18 +20,11 @@ use Throwable;
  */
 class StripeDiscountCodeDriver implements ManagesDiscountCodes
 {
-    use ValidatesDiscountCodes;
-
     private const int COUPON_NAME_MAX_LENGTH = 40;
 
     public function __construct(
         private readonly StripeClient $stripe,
     ) {}
-
-    public function isHandledByCheckout(): bool
-    {
-        return true;
-    }
 
     public function create(PaymentContext $context, CreateDiscountCodeData $data): PaymentDiscountCode
     {
@@ -64,7 +57,6 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
         }
 
         return PaymentDiscountCode::query()->create([
-            'source' => CapabilitySource::STRIPE,
             'name' => $data->name,
             'description' => $data->description,
             'code' => $code,
@@ -74,7 +66,7 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
             'valid_until' => $data->validUntil,
             'provider' => Provider::STRIPE,
             'provider_account_id' => $accountId,
-            'provider_discount_id' => $promotionCode->id,
+            'provider_promotion_code_id' => $promotionCode->id,
             'provider_coupon_id' => $coupon->id,
             'times_redeemed' => $promotionCode->times_redeemed,
             'created_by' => $data->createdBy,
@@ -88,9 +80,9 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
         ?int $actorId = null,
     ): PaymentDiscountCode {
         $promotionCode = $this->stripe->promotionCodes->update(
-            (string) $discountCode->provider_discount_id,
+            $discountCode->provider_promotion_code_id,
             ['active' => $isActive],
-            ['stripe_account' => $discountCode->provider_account_id ?? $context->requireAccount()],
+            ['stripe_account' => $discountCode->provider_account_id],
         );
 
         $discountCode->update([
@@ -103,27 +95,49 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
     }
 
     /**
-     * Stripe enforces max_redemptions itself, so nothing is held.
+     * A code only works on the account it was created on. Stripe enforces the usage limit and the end date itself; the
+     * mirror adds the start date.
      */
-    public function reserve(PaymentContext $context, PaymentDiscountCode $discountCode, string $reference, CarbonInterface $until): bool
+    public function validate(PaymentContext $context, string $code): DiscountValidationData
     {
-        return true;
+        $discountCode = $this->query($context)->whereCode($code)->first();
+
+        if ($discountCode === null) {
+            return DiscountValidationData::invalid('This code does not exist.');
+        }
+
+        $reason = $discountCode->status->reason();
+
+        return $reason === null
+            ? new DiscountValidationData(true, null, $discountCode)
+            : DiscountValidationData::invalid($reason, $discountCode);
     }
 
-    public function release(PaymentContext $context, PaymentDiscountCode $discountCode, string $reference): void {}
-
-    /**
-     * Stripe counts the redemption itself; the mirror copies its count.
-     */
-    public function redeem(PaymentContext $context, PaymentDiscountCode $discountCode): PaymentDiscountCode
+    public function syncRedemptions(PaymentContext $context, PaymentDiscountCode $discountCode): PaymentDiscountCode
     {
         $promotionCode = $this->stripe->promotionCodes->retrieve(
-            (string) $discountCode->provider_discount_id,
+            $discountCode->provider_promotion_code_id,
             [],
-            ['stripe_account' => $discountCode->provider_account_id ?? $context->requireAccount()],
+            ['stripe_account' => $discountCode->provider_account_id],
         );
+
         $discountCode->update(['times_redeemed' => $promotionCode->times_redeemed]);
 
         return $discountCode;
+    }
+
+    public function list(PaymentContext $context): Collection
+    {
+        return $this->query($context)->latest()->get();
+    }
+
+    /**
+     * @return Builder<PaymentDiscountCode>
+     */
+    private function query(PaymentContext $context): Builder
+    {
+        return PaymentDiscountCode::query()
+            ->where('provider', Provider::STRIPE)
+            ->where('provider_account_id', $context->providerAccountId);
     }
 }

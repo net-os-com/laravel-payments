@@ -1,10 +1,8 @@
-# Payment Context and capability sources
+# Payment Context
 
 [Home](Home.md) › Payment Context
 
-## PaymentContext
-
-`NetOS\Payments\PaymentContext` says whose money a call handles and how. It is a `final readonly` class, passed to every facade method and every driver method, so drivers keep no state.
+`NetOS\Payments\PaymentContext` says whose money a call handles: the provider and the merchant's account there. It is a `final readonly` class, passed to every driver method of accounts, checkouts, invoices and discount codes, so drivers keep no state.
 
 ```php
 final readonly class PaymentContext
@@ -12,38 +10,42 @@ final readonly class PaymentContext
     public function __construct(
         public Provider $provider,
         public ?string $providerAccountId,
-        public CapabilitySourcesData $sources,
-        public ?IssuerData $issuer = null,
-        /** @var array<string, string> */
-        public array $urlParameters = [],
     ) {}
+
+    public function withAccount(?string $providerAccountId): self;
+    public function requireAccount(): string;
 }
 ```
 
 | Property | Type | Meaning |
 | --- | --- | --- |
-| `provider` | `Provider` | The payment provider. Picks the accounts, checkouts and refunds driver. Only `Provider::STRIPE` (`stripe`) exists. |
+| `provider` | `Provider` | The payment provider. Picks the accounts and checkouts driver. Only `Provider::STRIPE` (`stripe`) exists. |
 | `providerAccountId` | `?string` | The merchant's account at the provider (a Stripe `acct_...` id). `null` before an account is connected. |
-| `sources` | `CapabilitySourcesData` | Where invoicing, tax and discount codes run. |
-| `issuer` | `?IssuerData` | The merchant's legal details for local invoices. Required by `LocalInvoiceDriver::issue()`. |
-| `urlParameters` | `array<string, string>` | Extra parameters for links the package signs, e.g. `['tenant' => '...']`, so a document link opens in the right context. Added to the signed `hostedUrl` and `pdfUrl` of local documents and passed to `RenderInvoicePdfJob`. Default `[]`. See [Invoices](Invoices.md#hosted-page-and-pdf). |
 
-### Methods
+## Methods
 
 | Method | Returns | Use |
 | --- | --- | --- |
-| `static forAccount(Provider $provider, ?string $providerAccountId)` | `self` | A context for account-only calls (syncing, onboarding links, branding). Uses `PaymentProfile::STRIPE_MANAGED->sources()`, no issuer and no URL parameters. Do not use it for invoices, tax or discounts. |
-| `withAccount(?string $providerAccountId)` | `self` | Same sources, issuer and URL parameters, another account. Used to act on a payment made on an earlier account. |
-| `withSources(CapabilitySourcesData $sources)` | `self` | Same account, issuer and URL parameters, other sources. |
-| `withDiscountSource(CapabilitySource $source)` | `self` | Only the discount source changed. Used to manage or redeem a code created under a source the merchant no longer uses. |
-| `withInvoicingSource(CapabilitySource $source)` | `self` | Only the invoicing source changed. Used to read or credit an invoice created under an earlier source. |
-| `requireAccount()` | `string` | The account id, or throws `AccountNotConnectedException` ("No payment account is connected."). Stripe driver methods that work on the context's connected account use it; `StripeDiscountCodeDriver::setActive()` and `redeem()` use the code's own `provider_account_id` first and only fall back to it. |
+| `withAccount(?string $providerAccountId)` | `self` | The same provider with another account. Used right after creating an account, and to act on a payment made on an earlier account. |
+| `requireAccount()` | `string` | The account id, or throws `AccountNotConnectedException` ("No payment account is connected."). |
 
-The `with*` methods do not call `assertAllowed()`; a context with an otherwise invalid combination can be built on purpose to reach an older record.
+## Where the account id is used
 
-### Who builds it
+| Call | Account used |
+| --- | --- |
+| `accounts($context)->create()` | None; the context may have `providerAccountId = null`. |
+| Other `accounts($context)` methods, except `dashboardUrl()` | `$context->requireAccount()` |
+| `checkouts($context)->create()`, `fetch()`, `expire()` | `$context->requireAccount()` |
+| `invoices()->find()` | `$context->requireAccount()` |
+| `discounts()->create()` | `$context->requireAccount()` |
+| `discounts()->validate()`, `list()` | `$context->providerAccountId`; without an account no code matches. |
+| `discounts()->setActive()`, `syncRedemptions()` | The code's own `provider_account_id`, not the context. |
 
-The package never builds a full context itself, except `PaymentContext::forAccount()` inside `SyncPaymentAccountAction`. The host app builds it in its `ResolvesPaymentContext` implementation:
+`Payments::webhooks()` takes a `Provider`, not a context.
+
+## Who builds it
+
+The host app builds the context in its `ResolvesPaymentContext` implementation:
 
 ```php
 interface ResolvesPaymentContext
@@ -52,98 +54,29 @@ interface ResolvesPaymentContext
 }
 ```
 
-See [Host App Integration](Host-App-Integration.md) for the reference implementation.
-
-## CapabilitySourcesData
-
 ```php
-class CapabilitySourcesData extends Data
+class TenantPaymentContextResolver implements ResolvesPaymentContext
 {
-    public function __construct(
-        public CapabilitySource $invoicing,
-        public CapabilitySource $tax,
-        public CapabilitySource $discounts,
-    ) {}
+    public function current(): PaymentContext
+    {
+        $account = PaymentAccount::query()->forOwner(tenant())->current()->first();
 
-    public function problem(): ?string;
-    public function assertAllowed(): self;
+        return new PaymentContext(
+            provider: $account->provider ?? Provider::STRIPE,
+            providerAccountId: $account?->provider_account_id,
+        );
+    }
 }
 ```
 
-`CapabilitySource` is a string enum: `STRIPE = 'stripe'`, `LOCAL = 'local'`.
+The package never resolves that contract. It builds a context itself in one place: `SyncPaymentAccountAction` creates `new PaymentContext($account->provider, $account->provider_account_id)` from the `PaymentAccount` it syncs.
 
-Payments themselves (accounts, checkouts, refunds) always run at the provider and have no source.
+## A payment on an earlier account
 
-### Validation rule
-
-> A local invoice cannot depend on amounts the provider calculates inside its checkout.
-
-| Invoicing | Tax | Discounts | `problem()` |
-| --- | --- | --- | --- |
-| stripe | any | any | `null` |
-| local | local | local | `null` |
-| local | stripe | any | `Local invoicing needs local tax and local discount codes.` |
-| local | any | stripe | `Local invoicing needs local tax and local discount codes.` |
-
-`assertAllowed()` throws `InvalidArgumentException` with that message, or returns `$this` so it can be chained:
+A merchant can disconnect and connect another account. A checkout, invoice or customer lives on the account it was created on, so store the account id with the payment and rebuild the context for it:
 
 ```php
-$sources = (new CapabilitySourcesData($invoicing, $tax, $discounts))->assertAllowed();
+$context = app(ResolvesPaymentContext::class)->current()->withAccount($payment->provider_account_id);
+
+$invoice = Payments::invoices()->find($context, $payment->provider_invoice_id);
 ```
-
-A settings form should call `problem()` and turn the message into a validation error (the reference host app does this in `UpdatePaymentSourcesAction`).
-
-### All valid combinations
-
-| Invoicing | Tax | Discounts | Preset |
-| --- | --- | --- | --- |
-| stripe | stripe | stripe | `STRIPE_MANAGED` |
-| stripe | stripe | local | `STRIPE_WITH_LOCAL_DISCOUNTS` |
-| stripe | local | stripe | none |
-| stripe | local | local | none |
-| local | local | local | `LOCALLY_MANAGED` |
-
-## PaymentProfile
-
-`NetOS\Payments\Enums\PaymentProfile` names three combinations. `sources()` returns the matching `CapabilitySourcesData`.
-
-| Case | Value | Invoicing | Tax | Discounts | Meaning |
-| --- | --- | --- | --- | --- | --- |
-| `STRIPE_MANAGED` | `stripe_managed` | stripe | stripe | stripe | The provider handles invoices, tax and discount codes inside its checkout. |
-| `STRIPE_WITH_LOCAL_DISCOUNTS` | `stripe_with_local_discounts` | stripe | stripe | local | The provider invoices and calculates tax; discount codes are the app's own. |
-| `LOCALLY_MANAGED` | `locally_managed` | local | local | local | The provider only takes the money; the app invoices, calculates tax and owns the codes. |
-
-```php
-$context = new PaymentContext(
-    provider: Provider::STRIPE,
-    providerAccountId: $accountId,
-    sources: PaymentProfile::LOCALLY_MANAGED->sources(),
-    issuer: app(ProvidesIssuer::class)->issuer(),
-);
-```
-
-The profiles are presets only. Nothing in the package stores a profile; the app decides how to store a merchant's choice. The reference host app stores the three sources per tenant and defaults to stripe invoicing, local tax and stripe discounts, which is valid but not one of the presets.
-
-## What each source changes
-
-| | `stripe` | `local` |
-| --- | --- | --- |
-| Invoicing | Stripe creates, numbers, renders and emails the invoice in Checkout. `isHandledByCheckout()` is `true`. The app reads it with `find()`. | The app calls `issue()` after the payment. Numbered in `payment_invoices`, rendered to PDF on the queue, served on signed links; the app mails it on `PaymentInvoiceIssued`. |
-| Tax | Stripe Tax (`automatic_tax`) in Checkout. `isHandledByCheckout()` is `true`; the app cannot know the tax before the checkout. | The app calls `calculate()` before the checkout and passes `taxPercentage` per line item. |
-| Discounts | A Stripe coupon + promotion code, mirrored locally. Applied by Checkout. | A code only in `payment_discount_codes`. The app lowers the line items before the checkout. |
-
-## Switching sources
-
-A merchant can switch sources at any time; the package keeps no history. Records made under an earlier source keep their `source` column (discount codes) or must be remembered by the app (invoices). To act on them later, rebuild the context for that source:
-
-```php
-// Redeem a code created as a Stripe code, after the merchant switched to local codes
-$codeContext = $context->withDiscountSource($discountCode->source);
-Payments::discounts($codeContext)->redeem($codeContext, $discountCode);
-
-// Credit an invoice issued locally, after the merchant switched to Stripe invoicing
-$invoiceContext = $context->withInvoicingSource(CapabilitySource::LOCAL);
-Payments::invoices($invoiceContext)->creditNote($invoiceContext, $invoiceReference, $amount);
-```
-
-The reference host app stores the invoicing source on each payment (`payments.invoice_source`) for this reason.

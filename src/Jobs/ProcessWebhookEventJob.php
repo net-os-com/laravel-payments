@@ -7,6 +7,7 @@ use Illuminate\Foundation\Queue\Queueable;
 use NetOS\Payments\Actions\SyncPaymentAccountAction;
 use NetOS\Payments\Data\ProviderEventData;
 use NetOS\Payments\Events\PaymentCheckoutUpdated;
+use NetOS\Payments\Events\PaymentRefunded;
 use NetOS\Payments\Facades\Payments;
 use NetOS\Payments\Models\PaymentAccount;
 use NetOS\Payments\Models\PaymentWebhookEvent;
@@ -56,13 +57,16 @@ class ProcessWebhookEventJob implements ShouldQueue
             return;
         }
 
-        $checkoutId = Payments::webhooks($event->provider)->checkoutId(new ProviderEventData(
+        $webhooks = Payments::webhooks($event->provider);
+        $data = new ProviderEventData(
             provider: $event->provider,
             providerEventId: $event->provider_event_id,
             type: $event->type,
             providerAccountId: $event->provider_account_id,
             payload: $event->payload,
-        ));
+        );
+
+        $checkoutId = $webhooks->checkoutId($data);
 
         if ($checkoutId !== null) {
             PaymentCheckoutUpdated::dispatch($event->provider, $event->provider_account_id, $checkoutId);
@@ -70,8 +74,16 @@ class ProcessWebhookEventJob implements ShouldQueue
             return;
         }
 
+        $refund = $webhooks->refundedPayment($data);
+
+        if ($refund !== null) {
+            PaymentRefunded::dispatch($event->provider, $event->provider_account_id, $refund);
+
+            return;
+        }
+
         // Unknown types are stored and skipped.
-        if (! Payments::webhooks($event->provider)->isAccountEvent($event->type)) {
+        if (! $webhooks->isAccountEvent($event->type)) {
             return;
         }
 

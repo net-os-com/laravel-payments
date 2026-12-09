@@ -6,12 +6,12 @@
 
 | Part | What it is |
 | --- | --- |
-| Runner | Pest (`pestphp/pest: ^3.8`), configured in `phpunit.xml` with two suites, `Unit` (`tests/Unit`) and `Feature` (`tests/Feature`). |
-| Application | Orchestra Testbench (`orchestra/testbench: ^10.0`). `tests/TestCase.php` boots `LaravelDataServiceProvider`, spatie/laravel-pdf's `PdfServiceProvider` and `PaymentsServiceProvider`. |
+| Runner | Pest (`pestphp/pest: ^3.8\|^4.0`), configured in `phpunit.xml` with two suites, `Unit` (`tests/Unit`) and `Feature` (`tests/Feature`). |
+| Application | Orchestra Testbench (`orchestra/testbench: ^10.0\|^11.0`). `tests/TestCase.php` boots `LaravelDataServiceProvider` and `PaymentsServiceProvider`. |
 | Database | In-memory SQLite (the `testing` connection). `tests/Pest.php` applies `RefreshDatabase` to both suites, and `TestCase` loads both `database/migrations` and `database/migrations/tenant`, so the central and tenant tables live in one database. |
-| Config | A fixed `app.key`, `payments.stripe.secret = sk_test_package`, snapshot and thin webhook secrets (`whsec_snapshot`, `whsec_thin`), and a `local` disk under the system temp directory for PDFs. |
+| Config | A fixed `app.key`, `payments.stripe.secret = sk_test_package`, and snapshot and thin webhook secrets (`whsec_snapshot`, `whsec_thin`). |
 | Stripe | `tests/Support/FakeStripe.php`, see below. No network access or Stripe keys are needed. |
-| Contexts | `TestCase` helpers build a `PaymentContext` for account `acct_test` with an issuer and `urlParameters = ['tenant' => 'acme']`: `context($profile = LOCALLY_MANAGED, $account = 'acct_test')`, `localContext()` (locally managed) and `stripeContext()` (Stripe managed). `withLocalDiscounts($context)` switches only the discount source of a given context. |
+| Contexts | `TestCase::context(?string $accountId = 'acct_test')` returns `new PaymentContext(Provider::STRIPE, $accountId)`. |
 
 ### FakeStripe
 
@@ -39,7 +39,7 @@ composer test
 
 ## CI
 
-`.github/workflows/run-tests.yml` (workflow `run-tests`) runs on pushes and pull requests that change PHP files, `resources/`, `composer.json`, `phpunit.xml` or the workflow itself. The matrix is PHP 8.4 and 8.5 with Laravel 12 (`laravel/framework: 12.*`, `orchestra/testbench: 10.*`). It installs with `--prefer-stable` and runs `vendor/bin/pest --ci`.
+`.github/workflows/run-tests.yml` (workflow `run-tests`) runs on pushes and pull requests that change PHP files, `composer.json`, `phpunit.xml` or the workflow itself. The matrix is PHP 8.4 and 8.5 with Laravel 12 (`orchestra/testbench: 10.*`) and Laravel 13 (`orchestra/testbench: 11.*`). It installs with `--prefer-stable` and runs `vendor/bin/pest --ci`.
 
 ## Test files
 
@@ -47,18 +47,14 @@ composer test
 
 | File | Covers |
 | --- | --- |
-| `tests/Unit/DocumentNumbererTest.php` | Gapless numbering per series and year, numbers past 9999, seeding a sequence from documents numbered before it existed, and `LIKE` wildcards in a series. |
-| `tests/Unit/LocalDiscountCodeDriverTest.php` | Upper-case storage and case-insensitive lookup, validation reasons, reserving and releasing one-time codes, expiry of holds, redemption, and filtering by the active source. |
-| `tests/Unit/LocalInvoiceDriverTest.php` | Issuing a numbered invoice, refusing without an issuer, partial and full credit notes, refusing a credit of zero or less, VAT cancelled to the cent on a full credit, partial credits split over VAT rates without negative lines, and crediting what is left per rate after earlier credits. |
-| `tests/Unit/LocalTaxDriverTest.php` | Inclusive VAT per line from the rate table, refusing a category without a rate, and picking the newest rate valid today. |
-| `tests/Unit/PaymentContextTest.php` | `with...()` helpers keep the issuer and URL parameters, `requireAccount()`, the allowed source combinations and every `PaymentProfile`. |
+| `tests/Unit/PaymentContextTest.php` | `withAccount()` keeps the provider, and `requireAccount()` throws without an account. |
 
 ### Feature
 
 | File | Covers |
 | --- | --- |
-| `tests/Feature/DocumentRoutesTest.php` | Signed hosted document page, tampered links, `404` for a PDF that is not rendered or missing on disk, and links that survive a different scheme or host. |
-| `tests/Feature/RenderInvoicePdfJobTest.php` | `RenderInvoicePdfJob` renders and stores the PDF once and dispatches `PaymentInvoiceIssued` (with `Pdf::fake()`), and a credit note queues the job too. |
-| `tests/Feature/StripeCheckoutDriverTest.php` | Session parameters per source profile, `InvalidArgumentException` for an expiry outside Stripe's window or a line without `taxPercentage`, and mapping paid and expired sessions. |
-| `tests/Feature/StripeDriversTest.php` | Stripe invoice statuses after credits, Stripe credit notes, Stripe discount codes (including removing the coupon when the promotion code fails and validating per account), paging through tax rates, refunds, the test dashboard URL, refusing a logo URL, replacing a driver with `extend()`, and requirements without a minimum deadline. |
+| `tests/Feature/StripeCheckoutDriverTest.php` | The session parameters (Stripe Tax, inclusive prices, promotion code, invoice creation, billing details, receipt email, no Stripe code field), `InvalidArgumentException` for an expiry outside Stripe's window, and mapping paid and expired sessions. |
+| `tests/Feature/StripeDriversTest.php` | Invoice statuses after credit notes, creating a code as coupon plus promotion code, removing the coupon when the promotion code fails, validating per account, the test dashboard URL, refusing a logo URL, replacing a driver with `extend()` and config, requirements without a minimum deadline, and the Stripe Tax status with registrations over several pages. |
 | `tests/Feature/WebhookTest.php` | `400` for a non-JSON body or a bad signature, `404` for an unknown provider, storing and queuing an event once, queuing a redelivery of an unprocessed event, `PaymentCheckoutUpdated` for a checkout event, and `payments:retry-webhooks`. |
+
+Not covered by a test: `charge.refunded` and `PaymentRefunded`, a checkout for a returning customer (`providerCustomerId`), and `setActive()` and `syncRedemptions()`.

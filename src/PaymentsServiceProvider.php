@@ -8,8 +8,6 @@ use NetOS\Payments\Managers\AccountManager;
 use NetOS\Payments\Managers\CheckoutManager;
 use NetOS\Payments\Managers\DiscountCodeManager;
 use NetOS\Payments\Managers\InvoiceManager;
-use NetOS\Payments\Managers\RefundManager;
-use NetOS\Payments\Managers\TaxManager;
 use NetOS\Payments\Managers\WebhookManager;
 use Stripe\StripeClient;
 
@@ -23,9 +21,7 @@ class PaymentsServiceProvider extends ServiceProvider
         foreach ([
             AccountManager::class,
             CheckoutManager::class,
-            RefundManager::class,
             InvoiceManager::class,
-            TaxManager::class,
             DiscountCodeManager::class,
             WebhookManager::class,
         ] as $manager) {
@@ -43,8 +39,6 @@ class PaymentsServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
         $this->loadRoutesFrom(__DIR__ . '/../routes/webhooks.php');
-        $this->loadRoutesFrom(__DIR__ . '/../routes/documents.php');
-        $this->loadViewsFrom(__DIR__ . '/../resources/views', 'payments');
 
         $this->publishes([__DIR__ . '/../config/payments.php' => config_path('payments.php')], 'payments-config');
         $this->publishes([__DIR__ . '/../database/migrations' => database_path('migrations')], 'payments-migrations');
@@ -52,6 +46,5 @@ class PaymentsServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([RetryWebhookEventsCommand::class]);
         }
-        $this->publishes([__DIR__ . '/../resources/views' => resource_path('views/vendor/payments')], 'payments-views');
     }
 }

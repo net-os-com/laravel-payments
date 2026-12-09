@@ -1,6 +1,6 @@
 {
     "name": "net-os/laravel-payments",
-    "description": "PSP-agnostic payments, invoices and discount codes for Laravel",
+    "description": "Driver-based payments for Laravel: connected accounts, checkout, invoices and discount codes through Stripe",
     "type": "library",
     "license": "MIT",
     "require": {
@@ -8,8 +8,7 @@
         "laravel/framework": "^12.0|^13.0",
         "spatie/laravel-data": "^4.0",
         "stripe/stripe-php": "^22.1",
-        "lorisleiva/laravel-actions": "^2.8",
-        "spatie/laravel-pdf": "^2.0"
+        "lorisleiva/laravel-actions": "^2.8"
     },
     "autoload": {
         "psr-4": {

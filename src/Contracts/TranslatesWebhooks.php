@@ -4,6 +4,7 @@ namespace NetOS\Payments\Contracts;
 
 use Illuminate\Http\Request;
 use NetOS\Payments\Data\ProviderEventData;
+use NetOS\Payments\Data\RefundedPaymentData;
 
 interface TranslatesWebhooks
 {
@@ -21,4 +22,9 @@ interface TranslatesWebhooks
      * The checkout the event is about, or null when it is not a checkout event.
      */
     public function checkoutId(ProviderEventData $event): ?string;
+
+    /**
+     * The payment that was refunded at the provider, or null when it is not a refund event.
+     */
+    public function refundedPayment(ProviderEventData $event): ?RefundedPaymentData;
 }

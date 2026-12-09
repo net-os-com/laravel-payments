@@ -20,11 +20,13 @@ class CreateCheckoutData extends Data
         public string $successUrl,
         public string $cancelUrl,
         public CarbonImmutable $expiresAt,
-        /** The provider's code to apply when the provider handles discount codes. */
-        public ?string $providerDiscountId,
+        /** The provider's promotion code to apply; the application validated it first. */
+        public ?string $providerPromotionCodeId,
         public string $description,
         /** Printed at the bottom of the provider's invoice. */
         public ?string $invoiceFooter = null,
         public array $metadata = [],
+        /** A returning customer at the provider; null creates a new one from the email. */
+        public ?string $providerCustomerId = null,
     ) {}
 }
