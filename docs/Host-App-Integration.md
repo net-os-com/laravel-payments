@@ -119,7 +119,7 @@ What the app decides:
 - **Defaults** (`AccountDefaultsData`): statement descriptor, support details, locales and brand colors. The statement descriptor and support details can only be set on create.
 - **Logo**: needs an existing account, so call `updateBranding()` after `create()`. Do not let a logo Stripe refuses block connecting.
 - **Refresh URL**: an endpoint that mints a new onboarding link and redirects to it. Protect it, for example with a temporary signed route, and check that the signed tenant is the active one.
-- **Disconnect**: the package has no disconnect method. Set `status = deactivated` and `deactivated_at` on the row. The Stripe account stays with the account holder and can be reused on reconnect.
+- **Disconnect**: call `DeactivatePaymentAccountAction`. The Stripe account stays with the account holder and can be reused on reconnect. A disconnect from the Stripe side (`account.application.deauthorized`) deactivates the row through the webhook job; that account cannot be reused.
 - **Fresh state**: account webhooks keep the row in sync. Call `SyncPaymentAccountAction` yourself when the account screen is opened.
 
 See [Accounts and Onboarding](Accounts-and-Onboarding.md).

@@ -2,8 +2,10 @@
 
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
+use NetOS\Payments\Enums\PaymentAccountStatus;
 use NetOS\Payments\Events\PaymentCheckoutUpdated;
 use NetOS\Payments\Jobs\ProcessWebhookEventJob;
+use NetOS\Payments\Models\PaymentAccount;
 use NetOS\Payments\Models\PaymentWebhookEvent;
 
 function signedStripeHeader(string $payload, string $secret): string
@@ -83,6 +85,48 @@ it('turns a checkout event into PaymentCheckoutUpdated and marks it processed', 
 
     (new ProcessWebhookEventJob($event->id))->handle();
     Event::assertDispatchedTimes(PaymentCheckoutUpdated::class, 1);
+});
+
+function deauthorizedEvent(string $accountId = 'acct_test'): string
+{
+    return json_encode([
+        'id' => 'evt_deauthorized',
+        'object' => 'event',
+        'type' => 'account.application.deauthorized',
+        'account' => $accountId,
+        'data' => ['object' => ['id' => 'ca_test', 'object' => 'application', 'name' => 'Platform']],
+    ], JSON_THROW_ON_ERROR);
+}
+
+it('deactivates the account when its holder disconnects the platform, without calling Stripe', function (): void {
+    Queue::fake();
+    $account = PaymentAccount::query()->create([
+        'owner_type' => 'tenant',
+        'owner_id' => 'tenant-1',
+        'provider' => 'stripe',
+        'provider_account_id' => 'acct_test',
+        'status' => PaymentAccountStatus::ACTIVE,
+    ]);
+    postWebhook($this, deauthorizedEvent())->assertNoContent();
+    $event = PaymentWebhookEvent::query()->sole();
+
+    (new ProcessWebhookEventJob($event->id))->handle();
+
+    $this->assertDatabaseHas('payment_accounts', ['id' => $account->id, 'status' => 'deactivated']);
+    $this->assertDatabaseMissing('payment_accounts', ['id' => $account->id, 'deactivated_at' => null]);
+    $this->assertDatabaseMissing('payment_webhook_events', ['id' => $event->id, 'processed_at' => null]);
+    expect($this->stripe->requests)->toBeEmpty();
+});
+
+it('marks a disconnect of an unknown account as processed', function (): void {
+    Queue::fake();
+    postWebhook($this, deauthorizedEvent('acct_unknown'))->assertNoContent();
+    $event = PaymentWebhookEvent::query()->sole();
+
+    (new ProcessWebhookEventJob($event->id))->handle();
+
+    $this->assertDatabaseMissing('payment_webhook_events', ['id' => $event->id, 'processed_at' => null]);
+    expect(PaymentAccount::query()->count())->toBe(0);
 });
 
 it('queues stored unprocessed events again with the retry command', function (): void {

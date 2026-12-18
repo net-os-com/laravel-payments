@@ -19,6 +19,11 @@ interface TranslatesWebhooks
     public function isAccountEvent(string $type): bool;
 
     /**
+     * Whether the event says the account holder disconnected their account from the platform.
+     */
+    public function isAccountDisconnected(string $type): bool;
+
+    /**
      * The checkout the event is about, or null when it is not a checkout event.
      */
     public function checkoutId(ProviderEventData $event): ?string;

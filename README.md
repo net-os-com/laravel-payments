@@ -388,6 +388,7 @@ The route is loaded without a middleware group (no session, no CSRF, no throttle
    - `checkout.session.*` events dispatch `PaymentCheckoutUpdated`;
    - `charge.refunded` events dispatch `PaymentRefunded`;
    - `v2.core.account*` events re-sync the matching `PaymentAccount` with `SyncPaymentAccountAction`, which dispatches `PaymentAccountUpdated`;
+   - `account.application.deauthorized` events deactivate the matching `PaymentAccount` with `DeactivatePaymentAccountAction`, which dispatches `PaymentAccountUpdated`;
    - events without a connected account, and all other types, are stored and skipped;
    - a failing event is tried up to 5 times (backoff 10, 60, 300 and 900 seconds).
 
@@ -401,7 +402,7 @@ Create two event destinations in the Stripe dashboard (Developers, Webhooks), bo
 
 | Destination | Events from | Payload style | Events to select | Secret goes in |
 | --- | --- | --- | --- | --- |
-| Connected accounts | Connected accounts | Snapshot | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded` | `STRIPE_WEBHOOK_SECRET` |
+| Connected accounts | Connected accounts | Snapshot | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `account.application.deauthorized` | `STRIPE_WEBHOOK_SECRET` |
 | Accounts v2 | Your account | Thin | `v2.core.account.updated` and the `v2.core.account[...]` events you need (e.g. requirements and capability status updates) | `STRIPE_THIN_WEBHOOK_SECRET` |
 
 Both payload styles share one route: the driver recognizes a thin event by `"object": "v2.core.event"` and checks it against the thin secret; everything else is checked against the snapshot secret.
@@ -411,7 +412,7 @@ Both payload styles share one route: the driver recognizes a thin event by `"obj
 ```bash
 # Snapshot events of connected accounts
 stripe listen --forward-connect-to http://localhost:8000/payments/webhooks/stripe \
-  --events checkout.session.completed,checkout.session.expired,charge.refunded
+  --events checkout.session.completed,checkout.session.expired,charge.refunded,account.application.deauthorized
 
 # Thin (v2) events
 stripe listen --forward-thin-to http://localhost:8000/payments/webhooks/stripe \
@@ -428,7 +429,7 @@ See [Webhooks](docs/Webhooks.md) for the full flow.
 | --- | --- | --- | --- |
 | `NetOS\Payments\Events\PaymentCheckoutUpdated` | `ProcessWebhookEventJob`, for every `checkout.session.*` event of a connected account | `Provider $provider`, `string $providerAccountId`, `string $providerCheckoutId` | Fetch the checkout and update whatever was being paid for (the package does not know that). |
 | `NetOS\Payments\Events\PaymentRefunded` | `ProcessWebhookEventJob`, for every `charge.refunded` event of a connected account | `Provider $provider`, `string $providerAccountId`, `RefundedPaymentData $refund` (`providerPaymentId`, `amountRefunded`, `isFullyRefunded`) | Update the app's own payment record. `amountRefunded` is everything refunded on the payment so far, not only this refund. |
-| `NetOS\Payments\Events\PaymentAccountUpdated` | `SyncPaymentAccountAction`, on every sync (webhook or app-initiated) | `PaymentAccount $account` | React to status changes (e.g. notify the merchant when onboarding completes). |
+| `NetOS\Payments\Events\PaymentAccountUpdated` | `SyncPaymentAccountAction`, on every sync (webhook or app-initiated), and `DeactivatePaymentAccountAction` when it deactivates an account | `PaymentAccount $account` | React to status changes (e.g. notify the merchant when onboarding completes). |
 
 The events are dispatched synchronously inside the queue job (or wherever the sync runs). Make a listener `ShouldQueue` if it does slow work.
 

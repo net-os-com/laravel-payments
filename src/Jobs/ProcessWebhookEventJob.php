@@ -4,6 +4,7 @@ namespace NetOS\Payments\Jobs;
 
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use NetOS\Payments\Actions\DeactivatePaymentAccountAction;
 use NetOS\Payments\Actions\SyncPaymentAccountAction;
 use NetOS\Payments\Data\ProviderEventData;
 use NetOS\Payments\Events\PaymentCheckoutUpdated;
@@ -82,8 +83,10 @@ class ProcessWebhookEventJob implements ShouldQueue
             return;
         }
 
+        $isDisconnected = $webhooks->isAccountDisconnected($event->type);
+
         // Unknown types are stored and skipped.
-        if (! $webhooks->isAccountEvent($event->type)) {
+        if (! $isDisconnected && ! $webhooks->isAccountEvent($event->type)) {
             return;
         }
 
@@ -92,8 +95,16 @@ class ProcessWebhookEventJob implements ShouldQueue
             ->where('provider_account_id', $event->provider_account_id)
             ->first();
 
-        if ($account !== null) {
-            SyncPaymentAccountAction::make()->handle($account);
+        if ($account === null) {
+            return;
         }
+
+        if ($isDisconnected) {
+            DeactivatePaymentAccountAction::make()->handle($account);
+
+            return;
+        }
+
+        SyncPaymentAccountAction::make()->handle($account);
     }
 }

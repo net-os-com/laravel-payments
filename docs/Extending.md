@@ -128,7 +128,7 @@ To add, say, a provider `acme`:
 
 3. **Managers:** add `createAcmeDriver()` to `AccountManager`, `CheckoutManager` and `WebhookManager`, or `extend('acme', ...)` them from the app.
 4. **Invoices and discount codes:** these two follow config, not the provider. `config('payments.drivers')` names one driver for the whole application. With merchants on two providers at the same time, the driver named there has to look at `$context->provider` and hand over to the right implementation itself.
-5. **Webhooks:** `translate()` must verify the signature and throw `UnexpectedValueException` (or Stripe's `SignatureVerificationException`) for bad requests, including a body that cannot be decoded, because only those map to `400` in `WebhookController`. `checkoutId()`, `refundedPayment()` and `isAccountEvent()` decide what `ProcessWebhookEventJob` does: dispatch `PaymentCheckoutUpdated`, dispatch `PaymentRefunded`, or sync the account.
+5. **Webhooks:** `translate()` must verify the signature and throw `UnexpectedValueException` (or Stripe's `SignatureVerificationException`) for bad requests, including a body that cannot be decoded, because only those map to `400` in `WebhookController`. `checkoutId()`, `refundedPayment()`, `isAccountDisconnected()` and `isAccountEvent()` decide what `ProcessWebhookEventJob` does: dispatch `PaymentCheckoutUpdated`, dispatch `PaymentRefunded`, deactivate the account, or sync it.
 6. **Config:** add a provider section to `config/payments.php` and read it in the `create...Driver()` methods.
 
 ```mermaid

@@ -95,4 +95,9 @@ class StripeWebhookDriver implements TranslatesWebhooks
     {
         return str_starts_with($type, 'v2.core.account');
     }
+
+    public function isAccountDisconnected(string $type): bool
+    {
+        return $type === 'account.application.deauthorized';
+    }
 }

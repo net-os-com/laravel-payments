@@ -203,7 +203,17 @@ It runs from `ProcessWebhookEventJob` for account events, and from the app whene
 
 ## Disconnecting and reconnecting
 
-The package has no disconnect method. An owner can have several `payment_accounts` rows over time; the one without `deactivated_at` is current (`scopeCurrent()`). To disconnect, the app sets `deactivated_at` (and `status = deactivated`) on the row. The account keeps existing at Stripe, owned by the account holder. To reconnect, the app can clear `deactivated_at` on the latest row and sync it, instead of creating a new Stripe account.
+An owner can have several `payment_accounts` rows over time; the one without `deactivated_at` is current (`scopeCurrent()`). To disconnect, the app calls `DeactivatePaymentAccountAction`:
+
+```php
+DeactivatePaymentAccountAction::make()->handle(PaymentAccount $account): PaymentAccount
+```
+
+It sets `status = deactivated` and `deactivated_at = now()` and dispatches `PaymentAccountUpdated`. An account that is already deactivated is returned unchanged, without the event. Nothing changes at Stripe: the account keeps existing there, owned by the account holder, and stays connected to the platform.
+
+When the account holder disconnects the platform from their Stripe dashboard, Stripe sends `account.application.deauthorized` to the connected accounts destination, and `ProcessWebhookEventJob` runs the same action. The platform can no longer reach that account afterwards, so a sync of it fails.
+
+To reconnect, the app can clear `deactivated_at` on the latest row and sync it, instead of creating a new Stripe account. That only works for an account the app deactivated itself, not for one the account holder disconnected.
 
 ## Configuration, branding and locales
 

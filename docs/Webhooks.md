@@ -26,6 +26,9 @@ interface TranslatesWebhooks
     /** Whether the event says something changed on a payment account. */
     public function isAccountEvent(string $type): bool;
 
+    /** Whether the event says the account holder disconnected their account from the platform. */
+    public function isAccountDisconnected(string $type): bool;
+
     /** The checkout the event is about, or null when it is not a checkout event. */
     public function checkoutId(ProviderEventData $event): ?string;
 
@@ -112,16 +115,19 @@ flowchart TD
     Co -->|yes| Fire[dispatch PaymentCheckoutUpdated] --> Ok
     Co -->|no| Ref{"refundedPayment(event) not null?<br/>(type is charge.refunded)"}
     Ref -->|yes| FireRef[dispatch PaymentRefunded] --> Ok
-    Ref -->|no| Acc{"isAccountEvent(type)?<br/>(starts with v2.core.account)"}
+    Ref -->|no| Acc{"isAccountDisconnected(type) or isAccountEvent(type)?<br/>(account.application.deauthorized, or starts with v2.core.account)"}
     Acc -->|no| Ok
     Acc -->|yes| Find[find PaymentAccount by provider + account id]
     Find --> Has{found?}
     Has -->|no| Ok
-    Has -->|yes| Sync[SyncPaymentAccountAction] --> Ok
+    Has -->|yes| Dis{"isAccountDisconnected(type)?"}
+    Dis -->|yes| Deact[DeactivatePaymentAccountAction] --> Ok
+    Dis -->|no| Sync[SyncPaymentAccountAction] --> Ok
     Ok[processed_at = now, failed_at = null, exception = null]
     Fire -. throws .-> Fail
     FireRef -. throws .-> Fail
     Sync -. throws .-> Fail
+    Deact -. throws .-> Fail
     Fail[failed_at = now, exception = trace; rethrow]
 ```
 
@@ -137,7 +143,7 @@ flowchart TD
 | --- | --- | --- |
 | `PaymentCheckoutUpdated` | Every `checkout.session.*` event from a connected account | `Provider $provider`, `string $providerAccountId`, `string $providerCheckoutId` |
 | `PaymentRefunded` | Every `charge.refunded` event from a connected account | `Provider $provider`, `string $providerAccountId`, `RefundedPaymentData $refund` |
-| `PaymentAccountUpdated` | Every `SyncPaymentAccountAction` run (from webhooks and from the app) | `PaymentAccount $account` |
+| `PaymentAccountUpdated` | Every `SyncPaymentAccountAction` run (from webhooks and from the app), and every `DeactivatePaymentAccountAction` run that deactivates an account | `PaymentAccount $account` |
 
 `PaymentCheckoutUpdated` deliberately carries ids only: the package does not know what was paid for. The listener fetches the checkout (`Payments::checkouts($ctx)->fetch(...)`) and updates the app's own records.
 
@@ -188,10 +194,10 @@ Create two event destinations (Stripe dashboard → Developers → Webhooks → 
 | Events from | Connected accounts | Your account |
 | Payload style | Snapshot | Thin |
 | API version | the version your `stripe-php` uses | n/a |
-| Events | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded` | `v2.core.account.updated` and the `v2.core.account[...]` events you need, such as requirement and capability status updates |
+| Events | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `account.application.deauthorized` | `v2.core.account.updated` and the `v2.core.account[...]` events you need, such as requirement and capability status updates |
 | Signing secret → | `STRIPE_WEBHOOK_SECRET` | `STRIPE_THIN_WEBHOOK_SECRET` |
 
-Any `checkout.session.*` type produces `PaymentCheckoutUpdated`; `charge.refunded` produces `PaymentRefunded`; any type starting with `v2.core.account` triggers an account sync. Other types are stored and skipped, so subscribing to extra events only costs storage.
+Any `checkout.session.*` type produces `PaymentCheckoutUpdated`; `charge.refunded` produces `PaymentRefunded`; `account.application.deauthorized` deactivates the account; any type starting with `v2.core.account` triggers an account sync. Other types are stored and skipped, so subscribing to extra events only costs storage.
 
 ### Local development with the Stripe CLI
 
@@ -200,7 +206,7 @@ Forward both streams to your local app:
 ```bash
 stripe listen \
   --forward-connect-to http://localhost:8000/payments/webhooks/stripe \
-  --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded
+  --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,account.application.deauthorized
 
 stripe listen \
   --forward-thin-to http://localhost:8000/payments/webhooks/stripe \

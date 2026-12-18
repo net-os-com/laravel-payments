@@ -72,7 +72,7 @@ Migration: `database/migrations/2026_11_04_000001_create_payment_accounts_table.
 | `connected_by` | string | yes | Free text set by the app, e.g. the user's name. |
 | `synced_at` | timestamp | yes | Last `SyncPaymentAccountAction`. |
 | `activated_at` | timestamp | yes | First time the provider reported `active`. |
-| `deactivated_at` | timestamp | yes | Set by the app when it stops using the account. |
+| `deactivated_at` | timestamp | yes | Set by `DeactivatePaymentAccountAction`, when the app stops using the account or the account holder disconnects it at the provider. |
 | `created_at`, `updated_at` | timestamps | yes | |
 
 Indexes: unique `(provider, provider_account_id)`; index `(owner_type, owner_id)`.

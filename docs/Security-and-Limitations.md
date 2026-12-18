@@ -49,7 +49,7 @@ Until 1.0 the API may change between minor versions. This page lists what the pa
 | --- | --- |
 | Installation | The tenant migration is not auto-loaded; `loadMigrationsFrom()` only loads `database/migrations` (`src/PaymentsServiceProvider.php`). Publish it with the `payments-migrations` tag or point the tenancy package at `database/migrations/tenant` in the package. |
 | Installation | No migration from the v0.3 schema; the package ships create migrations only. |
-| Accounts | `create()` does not persist a `PaymentAccount`; the app must. No method to update the display name, statement descriptor or support details after creation. No disconnect method. |
+| Accounts | `create()` does not persist a `PaymentAccount`; the app must. No method to update the display name, statement descriptor or support details after creation. Deactivating only changes the local row; nothing is disconnected at Stripe. |
 | Accounts | One country and default currency for all accounts (`payments.stripe.country`, `.currency`). |
 | Checkout | `mode: payment` only (no subscriptions, no setup). No application fees, no `on_behalf_of`, no payment method configuration. |
 | Tax | Always Stripe Tax with tax-inclusive prices; no setting and no driver. The package does not check the account's tax status before creating a checkout. |
@@ -66,7 +66,7 @@ Until 1.0 the API may change between minor versions. This page lists what the pa
 | Concern | Package | Host app |
 | --- | --- | --- |
 | Who the merchant is | | `ResolvesPaymentContext` |
-| Persisting accounts | `SyncPaymentAccountAction` updates rows | creating rows, disconnect, reconnect |
+| Persisting accounts | `SyncPaymentAccountAction` updates rows; `DeactivatePaymentAccountAction` deactivates them, also on `account.application.deauthorized` | creating rows, deciding when to disconnect, reconnect |
 | What is being paid for | | own payment records |
 | Tax | `automatic_tax` in every checkout | showing the account's tax status; the account holder sets up Stripe Tax |
 | Invoices | `find()` | storing the invoice id, showing fresh links |

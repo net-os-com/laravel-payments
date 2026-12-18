@@ -14,7 +14,7 @@
 | Enums | `NetOS\Payments\Enums\*` | Provider, statuses, code types. |
 | Models | `NetOS\Payments\Models\*` | Eloquent models of the package's tables, on the central or tenant connection. |
 | Webhooks | `Http\Controllers\WebhookController`, `Jobs\ProcessWebhookEventJob` | Receive, store and process provider events. |
-| Actions | `NetOS\Payments\Actions\SyncPaymentAccountAction` | Copies the provider's account state to `payment_accounts`. |
+| Actions | `NetOS\Payments\Actions\SyncPaymentAccountAction`, `DeactivatePaymentAccountAction` | Copy the provider's account state to `payment_accounts`; stop using an account. |
 | Events | `NetOS\Payments\Events\*` | `PaymentCheckoutUpdated`, `PaymentRefunded`, `PaymentAccountUpdated` for the host app. |
 | Exceptions | `NetOS\Payments\Exceptions\AccountNotConnectedException` | Thrown when a call needs an account and the context has none. |
 | Console | `NetOS\Payments\Console\RetryWebhookEventsCommand` | `payments:retry-webhooks`, requeues failed or unprocessed webhook events. |
@@ -172,6 +172,7 @@ database/migrations/                    central: payment_accounts, payment_webho
 database/migrations/tenant/             tenant: payment_discount_codes
 routes/webhooks.php                     POST {webhook_path}/{provider}
 src/
+  Actions/DeactivatePaymentAccountAction.php
   Actions/SyncPaymentAccountAction.php
   Console/RetryWebhookEventsCommand.php payments:retry-webhooks
   Contracts/                            6 interfaces
