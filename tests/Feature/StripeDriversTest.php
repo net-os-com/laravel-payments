@@ -78,6 +78,12 @@ it('opens the test dashboard for secret and restricted test keys', function (str
     ['sk_live_1', 'https://dashboard.stripe.com/dashboard'],
 ]);
 
+it('opens a page of the dashboard', function (): void {
+    $ctx = $this->context();
+
+    expect(Payments::accounts($ctx)->dashboardUrl($ctx, 'settings/tax'))->toBe('https://dashboard.stripe.com/test/settings/tax');
+});
+
 it('refuses to upload a logo from a URL', function (): void {
     $ctx = $this->context();
 
@@ -121,6 +127,7 @@ it('reads the Stripe Tax status and the countries of active registrations on eve
     $this->stripe->on('GET /v1/tax/registrations', ['object' => 'list', 'url' => '/v1/tax/registrations', 'has_more' => false, 'data' => [
         ['id' => 'taxreg_2', 'object' => 'tax.registration', 'country' => 'be', 'status' => 'active'],
     ]]);
+    $this->stripe->on('GET /v1/accounts/acct_test', ['id' => 'acct_test', 'object' => 'account']);
     $ctx = $this->context();
 
     $configuration = Payments::accounts($ctx)->configuration($ctx);
@@ -129,4 +136,41 @@ it('reads the Stripe Tax status and the countries of active registrations on eve
         ->and($configuration->taxRegistrationCountries)->toBe(['NL', 'BE'])
         ->and($this->stripe->last('GET', '/v1/tax/registrations')['params']['status'])->toBe('active')
         ->and($this->stripe->last('GET', '/v1/tax/settings')['headers'])->toContain('Stripe-Account: acct_test');
+});
+
+it('reads the head office address, the support address and the default tax id of the invoices', function (): void {
+    $this->stripe->on('GET /v2/core/accounts/acct_test', [
+        'id' => 'acct_test', 'object' => 'v2.core.account', 'display_name' => 'Operator',
+        'configuration' => ['merchant' => ['support' => ['email' => 'help@example.com', 'address' => ['line1' => 'Keizersgracht 1']]]],
+    ]);
+    $this->stripe->on('GET /v1/tax/settings', [
+        'object' => 'tax.settings', 'status' => 'active', 'head_office' => ['address' => ['line1' => 'Herengracht 1', 'country' => 'NL']],
+    ]);
+    $this->stripe->on('GET /v1/tax/registrations', ['object' => 'list', 'url' => '/v1/tax/registrations', 'has_more' => false, 'data' => []]);
+    $this->stripe->on('GET /v1/accounts/acct_test', [
+        'id' => 'acct_test', 'object' => 'account', 'settings' => ['invoices' => ['default_account_tax_ids' => ['atxi_1']]],
+    ]);
+    $ctx = $this->context();
+
+    $configuration = Payments::accounts($ctx)->configuration($ctx);
+
+    expect($configuration->hasHeadOfficeAddress)->toBeTrue()
+        ->and($configuration->hasSupportAddress)->toBeTrue()
+        ->and($configuration->hasDefaultTaxId)->toBeTrue();
+});
+
+it('reports a missing head office address, support address and default tax id', function (): void {
+    $this->stripe->on('GET /v2/core/accounts/acct_test', ['id' => 'acct_test', 'object' => 'v2.core.account', 'display_name' => 'Operator']);
+    $this->stripe->on('GET /v1/tax/settings', ['object' => 'tax.settings', 'status' => 'pending', 'head_office' => null]);
+    $this->stripe->on('GET /v1/tax/registrations', ['object' => 'list', 'url' => '/v1/tax/registrations', 'has_more' => false, 'data' => []]);
+    $this->stripe->on('GET /v1/accounts/acct_test', [
+        'id' => 'acct_test', 'object' => 'account', 'settings' => ['invoices' => ['default_account_tax_ids' => []]],
+    ]);
+    $ctx = $this->context();
+
+    $configuration = Payments::accounts($ctx)->configuration($ctx);
+
+    expect($configuration->hasHeadOfficeAddress)->toBeFalse()
+        ->and($configuration->hasSupportAddress)->toBeFalse()
+        ->and($configuration->hasDefaultTaxId)->toBeFalse();
 });

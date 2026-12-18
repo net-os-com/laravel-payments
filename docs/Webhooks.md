@@ -194,10 +194,10 @@ Create two event destinations (Stripe dashboard → Developers → Webhooks → 
 | Events from | Connected accounts | Your account |
 | Payload style | Snapshot | Thin |
 | API version | the version your `stripe-php` uses | n/a |
-| Events | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `account.application.deauthorized` | `v2.core.account.updated` and the `v2.core.account[...]` events you need, such as requirement and capability status updates |
+| Events | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `account.application.deauthorized`, `account.updated`, `tax.settings.updated` | `v2.core.account.updated` and the `v2.core.account[...]` events you need, such as requirement and capability status updates |
 | Signing secret → | `STRIPE_WEBHOOK_SECRET` | `STRIPE_THIN_WEBHOOK_SECRET` |
 
-Any `checkout.session.*` type produces `PaymentCheckoutUpdated`; `charge.refunded` produces `PaymentRefunded`; `account.application.deauthorized` deactivates the account; any type starting with `v2.core.account` triggers an account sync. Other types are stored and skipped, so subscribing to extra events only costs storage.
+Any `checkout.session.*` type produces `PaymentCheckoutUpdated`; `charge.refunded` produces `PaymentRefunded`; `account.application.deauthorized` deactivates the account; `account.updated`, `tax.settings.updated` and any type starting with `v2.core.account` trigger an account sync. Other types are stored and skipped, so subscribing to extra events only costs storage.
 
 ### Local development with the Stripe CLI
 
@@ -206,7 +206,7 @@ Forward both streams to your local app:
 ```bash
 stripe listen \
   --forward-connect-to http://localhost:8000/payments/webhooks/stripe \
-  --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,account.application.deauthorized
+  --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,account.application.deauthorized,account.updated,tax.settings.updated
 
 stripe listen \
   --forward-thin-to http://localhost:8000/payments/webhooks/stripe \
