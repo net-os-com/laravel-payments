@@ -3,6 +3,7 @@
 namespace NetOS\Payments\Models;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
@@ -64,6 +65,22 @@ class PaymentAccount extends Model
         $query->whereNull('deactivated_at');
     }
 
+    /**
+     * Not a data cast: that validates while reading, and a host app that always validates would then refuse stored
+     * empty lists.
+     *
+     * @return Attribute<?AccountConfigurationData, ?AccountConfigurationData>
+     */
+    protected function configuration(): Attribute
+    {
+        return Attribute::make(
+            get: fn (?string $value): ?AccountConfigurationData => $value === null
+                ? null
+                : AccountConfigurationData::factory()->withoutValidation()->from(json_decode($value, true)),
+            set: fn (?AccountConfigurationData $value): ?string => $value?->toJson(),
+        );
+    }
+
     protected function casts(): array
     {
         return [
@@ -71,7 +88,6 @@ class PaymentAccount extends Model
             'status' => PaymentAccountStatus::class,
             'capabilities' => 'array',
             'requirements_due' => 'array',
-            'configuration' => AccountConfigurationData::class,
             'metadata' => 'array',
             'synced_at' => 'datetime',
             'activated_at' => 'datetime',
