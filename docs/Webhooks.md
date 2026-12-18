@@ -115,7 +115,7 @@ flowchart TD
     Co -->|yes| Fire[dispatch PaymentCheckoutUpdated] --> Ok
     Co -->|no| Ref{"refundedPayment(event) not null?<br/>(type is charge.refunded)"}
     Ref -->|yes| FireRef[dispatch PaymentRefunded] --> Ok
-    Ref -->|no| Acc{"isAccountDisconnected(type) or isAccountEvent(type)?<br/>(account.application.deauthorized, or starts with v2.core.account)"}
+    Ref -->|no| Acc{"isAccountDisconnected(type) or isAccountEvent(type)?<br/>(account.application.deauthorized, account.updated, tax.settings.updated, or starts with v2.core.account)"}
     Acc -->|no| Ok
     Acc -->|yes| Find[find PaymentAccount by provider + account id]
     Find --> Has{found?}

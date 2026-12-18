@@ -37,5 +37,8 @@ $config->taxRegistrationCountries;  // e.g. ['NL', 'DE']
 | --- | --- |
 | `taxStatus` | `tax.settings.retrieve` on the connected account, field `status`. |
 | `taxRegistrationCountries` | `tax.registrations.all` with `status: active` on the connected account, all pages; countries upper-cased, without duplicates. |
+| `hasHeadOfficeAddress` | `head_office.address` of the same tax settings. |
+
+A `tax.settings.updated` event of a connected account syncs the account, so `payment_accounts.configuration` follows changes in the Stripe dashboard. Add the event to the connected accounts (snapshot) event destination.
 
 The package does not check these before creating a checkout. Show them in the app and tell the account holder what to finish in Stripe.

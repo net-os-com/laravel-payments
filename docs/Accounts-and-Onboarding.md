@@ -15,7 +15,7 @@ interface ManagesAccounts
     public function configuration(PaymentContext $context): AccountConfigurationData;
     public function updateBranding(PaymentContext $context, BrandingData $branding): AccountConfigurationData;
     public function updateLocales(PaymentContext $context, array $locales): AccountConfigurationData;
-    public function dashboardUrl(PaymentContext $context): string;
+    public function dashboardUrl(PaymentContext $context, string $path = 'dashboard'): string;
 }
 ```
 
@@ -194,7 +194,7 @@ SyncPaymentAccountAction::make()->handle(PaymentAccount $account, ?ProviderAccou
 
 1. Builds `new PaymentContext($account->provider, $account->provider_account_id)`.
 2. Uses `$data` when given, otherwise calls `retrieve()`.
-3. Fills `status`, `business_name`, `email`, `capabilities`, `requirements_due`, `synced_at = now()`.
+3. Fills `status`, `business_name`, `email`, `capabilities`, `requirements_due`, `configuration` (from `configuration()`), `synced_at = now()`.
    - When the `payment_accounts` row has `deactivated_at`, `status` stays `DEACTIVATED` whatever the provider says.
 4. Sets `activated_at = now()` the first time the provider reports `ACTIVE`.
 5. Saves and dispatches `PaymentAccountUpdated`.
@@ -234,8 +234,13 @@ $config = Payments::accounts($context)->configuration($context); // AccountConfi
 | `currency` | `defaults.currency` |
 | `taxStatus` | `status` of the account's Stripe Tax settings (`tax.settings.retrieve` on the connected account), e.g. `active` or `pending` |
 | `taxRegistrationCountries` | Upper-cased countries of the account's active Stripe Tax registrations (`tax.registrations.all` with `status: active`, all pages), without duplicates |
+| `hasHeadOfficeAddress` | `head_office.address.line1` of the Stripe Tax settings not null |
+| `hasSupportAddress` | `configuration.merchant.support.address.line1` not null |
+| `hasDefaultTaxId` | `settings.invoices.default_account_tax_ids` of the v1 account not empty: the account's own tax id (e.g. VAT number) that Stripe puts on every invoice |
 
-`configuration()` makes three Stripe calls: the account (with `configuration.merchant` and `defaults`), the tax settings and the tax registrations. See [Tax](Tax.md).
+`configuration()` makes four Stripe calls: the account (with `configuration.merchant` and `defaults`), the tax settings, the tax registrations and the v1 account for its invoice settings. See [Tax](Tax.md).
+
+`SyncPaymentAccountAction` stores the result in `payment_accounts.configuration`, so an app can read it without calling Stripe.
 
 An app can compare this with its own standard and offer to fix differences.
 
@@ -267,9 +272,10 @@ Sets `defaults.locales`, the language of Stripe's emails and invoices for that a
 
 ```php
 $url = Payments::accounts($context)->dashboardUrl($context);
+$taxUrl = Payments::accounts($context)->dashboardUrl($context, 'settings/tax');
 ```
 
-Returns `https://dashboard.stripe.com/test/dashboard` when the platform secret starts with `sk_test_` or `rk_test_` (secret and restricted test keys), otherwise `https://dashboard.stripe.com/dashboard`. It is not account-specific: the account holder signs in to their own dashboard. The method makes no API call and does not use the account id from the context.
+Returns `https://dashboard.stripe.com/test/{path}` when the platform secret starts with `sk_test_` or `rk_test_` (secret and restricted test keys), otherwise `https://dashboard.stripe.com/{path}`. The path defaults to `dashboard`. It is not account-specific: the account holder signs in to their own dashboard. The method makes no API call and does not use the account id from the context.
 
 ## Sandbox vs live
 

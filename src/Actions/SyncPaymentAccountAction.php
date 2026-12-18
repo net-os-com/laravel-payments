@@ -11,7 +11,8 @@ use NetOS\Payments\Models\PaymentAccount;
 use NetOS\Payments\PaymentContext;
 
 /**
- * Copies the provider's view of an account onto the local record. Pass the provider data when it was just fetched.
+ * Copies the provider's view of an account, including its configuration, onto the local record. Pass the provider
+ * data when it was just fetched.
  */
 class SyncPaymentAccountAction
 {
@@ -20,7 +21,8 @@ class SyncPaymentAccountAction
     public function handle(PaymentAccount $account, ?ProviderAccountData $data = null): PaymentAccount
     {
         $context = new PaymentContext($account->provider, $account->provider_account_id);
-        $data ??= Payments::accounts($context)->retrieve($context);
+        $accounts = Payments::accounts($context);
+        $data ??= $accounts->retrieve($context);
 
         $account->fill([
             // A deactivated account stays deactivated locally, whatever the provider says.
@@ -29,6 +31,7 @@ class SyncPaymentAccountAction
             'email' => $data->email,
             'capabilities' => $data->capabilities,
             'requirements_due' => $data->requirementsDue,
+            'configuration' => $accounts->configuration($context),
             'synced_at' => now(),
         ]);
 
