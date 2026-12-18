@@ -141,3 +141,30 @@ it('queues stored unprocessed events again with the retry command', function ():
 
     Queue::assertPushed(ProcessWebhookEventJob::class, 1);
 });
+
+it('syncs the account when its tax settings or invoice settings change', function (string $type): void {
+    Queue::fake();
+    $this->stripe->on('GET /v2/core/accounts/acct_test', ['id' => 'acct_test', 'object' => 'v2.core.account', 'display_name' => 'Operator']);
+    $this->stripe->on('GET /v1/tax/settings', ['object' => 'tax.settings', 'status' => 'active']);
+    $this->stripe->on('GET /v1/tax/registrations', ['object' => 'list', 'url' => '/v1/tax/registrations', 'has_more' => false, 'data' => []]);
+    $this->stripe->on('GET /v1/accounts/acct_test', ['id' => 'acct_test', 'object' => 'account']);
+    $account = PaymentAccount::query()->create([
+        'owner_type' => 'tenant',
+        'owner_id' => 'tenant-1',
+        'provider' => 'stripe',
+        'provider_account_id' => 'acct_test',
+        'status' => PaymentAccountStatus::ONBOARDING,
+    ]);
+    postWebhook($this, json_encode([
+        'id' => 'evt_settings',
+        'object' => 'event',
+        'type' => $type,
+        'account' => 'acct_test',
+        'data' => ['object' => ['object' => 'tax.settings']],
+    ], JSON_THROW_ON_ERROR))->assertNoContent();
+
+    (new ProcessWebhookEventJob(PaymentWebhookEvent::query()->sole()->id))->handle();
+
+    expect($account->fresh()->synced_at)->not->toBeNull()
+        ->and($account->fresh()->configuration->taxStatus)->toBe('active');
+})->with(['tax.settings.updated', 'account.updated']);

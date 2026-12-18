@@ -402,7 +402,7 @@ Create two event destinations in the Stripe dashboard (Developers, Webhooks), bo
 
 | Destination | Events from | Payload style | Events to select | Secret goes in |
 | --- | --- | --- | --- | --- |
-| Connected accounts | Connected accounts | Snapshot | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `account.application.deauthorized` | `STRIPE_WEBHOOK_SECRET` |
+| Connected accounts | Connected accounts | Snapshot | `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `account.application.deauthorized`, `account.updated`, `tax.settings.updated` | `STRIPE_WEBHOOK_SECRET` |
 | Accounts v2 | Your account | Thin | `v2.core.account.updated` and the `v2.core.account[...]` events you need (e.g. requirements and capability status updates) | `STRIPE_THIN_WEBHOOK_SECRET` |
 
 Both payload styles share one route: the driver recognizes a thin event by `"object": "v2.core.event"` and checks it against the thin secret; everything else is checked against the snapshot secret.
@@ -412,7 +412,7 @@ Both payload styles share one route: the driver recognizes a thin event by `"obj
 ```bash
 # Snapshot events of connected accounts
 stripe listen --forward-connect-to http://localhost:8000/payments/webhooks/stripe \
-  --events checkout.session.completed,checkout.session.expired,charge.refunded,account.application.deauthorized
+  --events checkout.session.completed,checkout.session.expired,charge.refunded,account.application.deauthorized,account.updated,tax.settings.updated
 
 # Thin (v2) events
 stripe listen --forward-thin-to http://localhost:8000/payments/webhooks/stripe \
