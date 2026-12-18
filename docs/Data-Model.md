@@ -69,6 +69,8 @@ Migration: `database/migrations/2026_11_04_000001_create_payment_accounts_table.
 | `email` | string | yes | Contact email at the provider. |
 | `capabilities` | json | yes | e.g. `{"payments": "active", "payouts": "pending"}`. |
 | `requirements_due` | json | yes | Descriptions of what the holder still has to provide. |
+| `configuration` | json | yes | `AccountConfigurationData` at the last sync; `null` until the first sync. |
+| `metadata` | json | yes | Free data of the app for this account. The package never writes it; a new account starts empty. |
 | `connected_by` | string | yes | Free text set by the app, e.g. the user's name. |
 | `synced_at` | timestamp | yes | Last `SyncPaymentAccountAction`. |
 | `activated_at` | timestamp | yes | First time the provider reported `active`. |
@@ -82,7 +84,7 @@ Model `NetOS\Payments\Models\PaymentAccount`:
 | Member | Description |
 | --- | --- |
 | `$guarded = ['id']` | Everything else is mass assignable. |
-| casts | `provider` → `Provider`, `status` → `PaymentAccountStatus`, `capabilities` and `requirements_due` → array, timestamps → datetime |
+| casts | `provider` → `Provider`, `status` → `PaymentAccountStatus`, `capabilities`, `requirements_due` and `metadata` → array, `configuration` → `AccountConfigurationData`, timestamps → datetime |
 | `owner(): MorphTo` | The app model that owns the account. |
 | `scopeForOwner(Builder, Model $owner)` | `owner_type = $owner->getMorphClass()` and `owner_id = (string) $owner->getKey()` |
 | `scopeCurrent(Builder)` | `deactivated_at` is null |

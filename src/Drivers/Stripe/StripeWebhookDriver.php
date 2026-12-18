@@ -93,7 +93,8 @@ class StripeWebhookDriver implements TranslatesWebhooks
 
     public function isAccountEvent(string $type): bool
     {
-        return str_starts_with($type, 'v2.core.account');
+        // The v1 account carries the invoice settings, the tax settings have events of their own.
+        return str_starts_with($type, 'v2.core.account') || in_array($type, ['account.updated', 'tax.settings.updated'], true);
     }
 
     public function isAccountDisconnected(string $type): bool

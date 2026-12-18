@@ -37,7 +37,7 @@ interface ManagesAccounts
     public function updateLocales(PaymentContext $context, array $locales): AccountConfigurationData;
 
     /**
-     * Where the account holder manages the account at the provider.
+     * Where the account holder manages the account at the provider, optionally on a page of its dashboard.
      */
-    public function dashboardUrl(PaymentContext $context): string;
+    public function dashboardUrl(PaymentContext $context, string $path = 'dashboard'): string;
 }

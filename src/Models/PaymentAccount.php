@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
+use NetOS\Payments\Data\AccountConfigurationData;
 use NetOS\Payments\Enums\PaymentAccountStatus;
 use NetOS\Payments\Enums\Provider;
 
@@ -22,6 +23,8 @@ use NetOS\Payments\Enums\Provider;
  * @property ?string $email
  * @property ?array<string, string> $capabilities
  * @property ?list<string> $requirements_due
+ * @property ?AccountConfigurationData $configuration What the provider had set on the account at the last sync.
+ * @property ?array<string, mixed> $metadata Free data of the host app, kept with this account only.
  * @property ?string $connected_by
  * @property ?Carbon $synced_at
  * @property ?Carbon $activated_at
@@ -68,6 +71,8 @@ class PaymentAccount extends Model
             'status' => PaymentAccountStatus::class,
             'capabilities' => 'array',
             'requirements_due' => 'array',
+            'configuration' => AccountConfigurationData::class,
+            'metadata' => 'array',
             'synced_at' => 'datetime',
             'activated_at' => 'datetime',
             'deactivated_at' => 'datetime',

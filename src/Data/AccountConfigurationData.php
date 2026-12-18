@@ -12,6 +12,7 @@ class AccountConfigurationData extends Data
     /**
      * @param list<string> $locales
      * @param list<string> $taxRegistrationCountries ISO 3166-1 alpha-2 codes of the active tax registrations.
+     * @param bool $hasDefaultTaxId Whether the account puts its own tax id on every invoice by default.
      */
     public function __construct(
         public ?string $displayName,
@@ -27,5 +28,8 @@ class AccountConfigurationData extends Data
         public ?string $currency,
         public ?string $taxStatus = null,
         public array $taxRegistrationCountries = [],
+        public bool $hasHeadOfficeAddress = false,
+        public bool $hasSupportAddress = false,
+        public bool $hasDefaultTaxId = false,
     ) {}
 }

@@ -101,7 +101,20 @@ class StripeAccountDriver implements ManagesAccounts
             currency: $account->defaults?->currency,
             taxStatus: $taxSettings->status,
             taxRegistrationCountries: $this->activeTaxRegistrationCountries($accountId),
+            hasHeadOfficeAddress: $taxSettings->head_office?->address?->line1 !== null,
+            hasSupportAddress: $merchant?->support?->address?->line1 !== null,
+            hasDefaultTaxId: $this->hasDefaultTaxId($accountId),
         );
+    }
+
+    /**
+     * The invoice settings only exist on the v1 account.
+     */
+    private function hasDefaultTaxId(string $accountId): bool
+    {
+        $account = $this->stripe->accounts->retrieve($accountId);
+
+        return ! empty($account->settings?->invoices?->default_account_tax_ids);
     }
 
     /**
@@ -145,13 +158,13 @@ class StripeAccountDriver implements ManagesAccounts
         return $this->configuration($context);
     }
 
-    public function dashboardUrl(PaymentContext $context): string
+    public function dashboardUrl(PaymentContext $context, string $path = 'dashboard'): string
     {
         // The account holder signs in to their own dashboard; test accounts open its test mode. Secret and restricted
         // test keys both count.
         return preg_match('/^(sk|rk)_test_/', $this->stripe->getApiKey() ?? '') === 1
-            ? 'https://dashboard.stripe.com/test/dashboard'
-            : 'https://dashboard.stripe.com/dashboard';
+            ? 'https://dashboard.stripe.com/test/' . ltrim($path, '/')
+            : 'https://dashboard.stripe.com/' . ltrim($path, '/');
     }
 
     /**
