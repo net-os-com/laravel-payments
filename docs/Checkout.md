@@ -32,6 +32,7 @@ Implemented by `StripeCheckoutDriver`. All three methods call `$context->require
 | `invoiceFooter` | `?string` | no | Footer of the Stripe invoice. |
 | `metadata` | `array<string, string>` | no | Copied to the session, the PaymentIntent and the Stripe invoice. |
 | `providerCustomerId` | `?string` | no | A returning customer at the provider (`cus_...`). `null` creates a new customer from the email. |
+| `buttonColor` | `?string` | no | Hex color of the pay button, sent as `branding_settings.button_color`. Stripe Checkout ignores the primary color of the account's branding. `null` leaves the button to that branding. Stripe documents no automatic text color, so pass a color with enough contrast with white. |
 
 ### CheckoutLineItemData
 

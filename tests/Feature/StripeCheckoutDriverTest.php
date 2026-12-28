@@ -28,6 +28,7 @@ function checkoutData(array $overrides = []): CreateCheckoutData
         providerPromotionCodeId: $overrides['providerPromotionCodeId'] ?? null,
         description: 'Desk booking',
         metadata: ['payment_uuid' => 'p-1'],
+        buttonColor: $overrides['buttonColor'] ?? null,
     );
 }
 
@@ -52,6 +53,22 @@ it('lets Stripe calculate tax, apply the code and create the invoice on the conn
         ->and($params['payment_intent_data']['receipt_email'])->toBe('guest@example.com')
         ->and($params)->not->toHaveKey('allow_promotion_codes')
         ->and($request['headers'])->toContain('Stripe-Account: acct_test');
+});
+
+it('passes the color of the pay button', function (): void {
+    $ctx = $this->context();
+
+    Payments::checkouts($ctx)->create($ctx, checkoutData(['buttonColor' => '#0A2D51']));
+
+    expect($this->stripe->last('POST', '/v1/checkout/sessions')['params']['branding_settings'])->toBe(['button_color' => '#0A2D51']);
+});
+
+it('leaves the pay button to the branding of the account without a color', function (): void {
+    $ctx = $this->context();
+
+    Payments::checkouts($ctx)->create($ctx, checkoutData());
+
+    expect($this->stripe->last('POST', '/v1/checkout/sessions')['params'])->not->toHaveKey('branding_settings');
 });
 
 it('refuses an expiry Stripe does not accept', function (int $minutes): void {

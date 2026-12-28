@@ -28,5 +28,7 @@ class CreateCheckoutData extends Data
         public array $metadata = [],
         /** A returning customer at the provider; null creates a new one from the email. */
         public ?string $providerCustomerId = null,
+        /** Hex, e.g. #0A2D51, for this checkout; null leaves it to the branding of the account. */
+        public ?string $buttonColor = null,
     ) {}
 }
