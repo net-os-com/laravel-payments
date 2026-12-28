@@ -268,6 +268,7 @@ $checkout = Payments::checkouts($context)->create($context, new CreateCheckoutDa
     invoiceFooter: 'Thank you for booking.',
     metadata: ['payment_uuid' => $payment->uuid],
     providerCustomerId: null,          // a returning customer's id from an earlier checkout
+    buttonColor: '#0A2D51',            // null uses the branding of the account
 ));
 
 return redirect()->away($checkout->url);

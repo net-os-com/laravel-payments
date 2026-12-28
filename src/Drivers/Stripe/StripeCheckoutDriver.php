@@ -77,6 +77,11 @@ class StripeCheckoutDriver implements ProcessesCheckouts
             $params['discounts'] = [['promotion_code' => $data->providerPromotionCodeId]];
         }
 
+        // Stripe Checkout does not use the primary color of the account's branding.
+        if ($data->buttonColor !== null) {
+            $params['branding_settings'] = ['button_color' => $data->buttonColor];
+        }
+
         return $this->toData(
             $this->stripe->checkout->sessions->create($params, ['stripe_account' => $context->requireAccount()]),
         );
