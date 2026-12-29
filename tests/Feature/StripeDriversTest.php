@@ -3,6 +3,7 @@
 use Carbon\CarbonImmutable;
 use NetOS\Payments\Data\CreateDiscountCodeData;
 use NetOS\Payments\Enums\DiscountCodeType;
+use NetOS\Payments\Exceptions\DiscountCodeExistsException;
 use NetOS\Payments\Facades\Payments;
 use NetOS\Payments\Models\PaymentDiscountCode;
 use Stripe\Exception\InvalidRequestException;
@@ -25,6 +26,7 @@ it('reports a Stripe invoice as credited once credit notes exist', function (int
 })->with([[0, 'paid'], [1000, 'partially_credited'], [2400, 'credited']]);
 
 it('creates a Stripe code as coupon plus promotion code and mirrors it', function (): void {
+    $this->stripe->on('GET /v1/promotion_codes', ['object' => 'list', 'url' => '/v1/promotion_codes', 'has_more' => false, 'data' => []]);
     $this->stripe->on('POST /v1/coupons', ['id' => 'co_1', 'object' => 'coupon']);
     $this->stripe->on('POST /v1/promotion_codes', ['id' => 'promo_1', 'object' => 'promotion_code', 'times_redeemed' => 0]);
     $ctx = $this->context();
@@ -41,6 +43,7 @@ it('creates a Stripe code as coupon plus promotion code and mirrors it', functio
 });
 
 it('removes the coupon again when the promotion code can not be created', function (): void {
+    $this->stripe->on('GET /v1/promotion_codes', ['object' => 'list', 'url' => '/v1/promotion_codes', 'has_more' => false, 'data' => []]);
     $this->stripe->on('POST /v1/coupons', ['id' => 'co_1', 'object' => 'coupon']);
     $this->stripe->on('POST /v1/promotion_codes', ['error' => ['type' => 'invalid_request_error', 'message' => 'Code exists']], 400);
     $this->stripe->on('DELETE /v1/coupons/co_1', ['id' => 'co_1', 'object' => 'coupon', 'deleted' => true]);
@@ -52,6 +55,33 @@ it('removes the coupon again when the promotion code can not be created', functi
 
     expect($this->stripe->count('DELETE', '/v1/coupons/co_1'))->toBe(1)
         ->and(PaymentDiscountCode::query()->count())->toBe(0);
+});
+
+it('removes the coupon again when the code can not be stored', function (): void {
+    $this->stripe->on('GET /v1/promotion_codes', ['object' => 'list', 'url' => '/v1/promotion_codes', 'has_more' => false, 'data' => []]);
+    $this->stripe->on('POST /v1/coupons', ['id' => 'co_1', 'object' => 'coupon']);
+    $this->stripe->on('POST /v1/promotion_codes', ['id' => 'promo_1', 'object' => 'promotion_code', 'times_redeemed' => 0]);
+    $this->stripe->on('DELETE /v1/coupons/co_1', ['id' => 'co_1', 'object' => 'coupon', 'deleted' => true]);
+    PaymentDiscountCode::creating(fn () => throw new RuntimeException('The database is down'));
+
+    expect(fn () => Payments::discounts()->create($this->context(), new CreateDiscountCodeData(
+        DiscountCodeType::ONE_TIME, 'Welcome', null, 'welcome', 20, CarbonImmutable::today(), null,
+    )))->toThrow(RuntimeException::class, 'The database is down');
+
+    expect($this->stripe->count('DELETE', '/v1/coupons/co_1'))->toBe(1);
+});
+
+it('refuses a code that is already active on the account, before creating anything', function (): void {
+    $this->stripe->on('GET /v1/promotion_codes', [
+        'object' => 'list', 'url' => '/v1/promotion_codes', 'has_more' => false, 'data' => [['id' => 'promo_1', 'object' => 'promotion_code']],
+    ]);
+
+    expect(fn () => Payments::discounts()->create($this->context(), new CreateDiscountCodeData(
+        DiscountCodeType::ONE_TIME, 'Welcome', null, 'welcome', 20, CarbonImmutable::today(), null,
+    )))->toThrow(DiscountCodeExistsException::class);
+
+    expect($this->stripe->last('GET', '/v1/promotion_codes')['params'])->toMatchArray(['code' => 'WELCOME'])
+        ->and($this->stripe->count('POST', '/v1/coupons'))->toBe(0);
 });
 
 it('only validates Stripe codes of the connected account', function (): void {

@@ -102,22 +102,25 @@ sequenceDiagram
     participant DB as payment_discount_codes
 
     App->>Drv: create(ctx, data)
+    Drv->>Stripe: GET promotion_codes {code, active: true}
+    Note over Drv,Stripe: DiscountCodeExistsException when one is found
     Drv->>Stripe: POST coupons {name, percent_off, duration: once, redeem_by?, metadata} (Stripe-Account)
     Stripe-->>Drv: coupon
     Drv->>Stripe: POST promotion_codes {promotion: {type: coupon, coupon}, code, max_redemptions?, expires_at?, metadata}
-    alt promotion code call fails
+    Stripe-->>Drv: promotion code
+    Drv->>DB: insert (provider ids, times_redeemed)
+    alt promotion code call or insert fails
         Drv->>Stripe: DELETE coupons/{id} (errors ignored)
         Drv-->>App: rethrow
     end
-    Stripe-->>Drv: promotion code
-    Drv->>DB: insert (provider ids, times_redeemed)
     Drv-->>App: PaymentDiscountCode
 ```
 
 - `create()` needs a connected account (`$context->requireAccount()`).
 - `duration: once` applies to one payment (relevant for subscriptions only; Checkout here is `mode: payment`).
 - The row stores `provider = stripe`, `provider_account_id`, `provider_promotion_code_id` (`promo_...`) and `provider_coupon_id`.
-- If the promotion code call fails after the coupon was created, the driver deletes the coupon again (a failure of that delete is ignored and not reported) and rethrows the original exception. No row is written.
+- When the account already has an active code with the same text, `create()` throws `DiscountCodeExistsException` before it creates anything.
+- If the promotion code call or storing the row fails after the coupon was created, the driver deletes the coupon again (a failure of that delete is ignored and not reported) and rethrows the original exception. Deleting the coupon also ends its promotion code, so the code exists at Stripe and in the mirror, or in neither.
 
 ## Validating a code
 

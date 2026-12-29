@@ -14,6 +14,7 @@ use NetOS\Payments\Enums\DiscountCodeSource;
 use NetOS\Payments\Enums\DiscountCodeStatus;
 use NetOS\Payments\Enums\DiscountCodeType;
 use NetOS\Payments\Enums\Provider;
+use NetOS\Payments\Exceptions\DiscountCodeExistsException;
 use NetOS\Payments\Models\PaymentDiscountCode;
 use NetOS\Payments\PaymentContext;
 use Stripe\Coupon;
@@ -43,6 +44,11 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
         // Tells the webhook and the sync that the application created this code.
         $metadata = [...$data->metadata, 'source' => DiscountCodeSource::APP->value];
 
+        // Asked first, because Stripe only reports a duplicate as a general invalid request.
+        if ($this->stripe->promotionCodes->all(['code' => $code, 'active' => true, 'limit' => 1], $options)->data !== []) {
+            throw new DiscountCodeExistsException($code);
+        }
+
         $coupon = $this->stripe->coupons->create(array_filter([
             'name' => mb_substr($data->name, 0, self::COUPON_NAME_MAX_LENGTH),
             'percent_off' => $data->percentOff,
@@ -59,28 +65,28 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
                 'expires_at' => $expiresAt,
                 'metadata' => $metadata,
             ], fn (mixed $value): bool => $value !== null), $options);
+
+            return PaymentDiscountCode::query()->create([
+                'name' => $data->name,
+                'description' => $data->description,
+                'code' => $code,
+                'type' => $data->type,
+                'percent_off' => $data->percentOff,
+                'valid_from' => $data->validFrom,
+                'valid_until' => $data->validUntil,
+                'provider' => Provider::STRIPE,
+                'provider_account_id' => $accountId,
+                'provider_promotion_code_id' => $promotionCode->id,
+                'provider_coupon_id' => $coupon->id,
+                'times_redeemed' => $promotionCode->times_redeemed,
+                'created_by' => $data->createdBy,
+            ]);
         } catch (Throwable $exception) {
-            // Without its promotion code the coupon is unusable; remove it so no orphan is left at Stripe.
+            // Without its promotion code or its row the coupon is of no use. Deleting it also ends its promotion code.
             rescue(fn () => $this->stripe->coupons->delete($coupon->id, [], $options), report: false);
 
             throw $exception;
         }
-
-        return PaymentDiscountCode::query()->create([
-            'name' => $data->name,
-            'description' => $data->description,
-            'code' => $code,
-            'type' => $data->type,
-            'percent_off' => $data->percentOff,
-            'valid_from' => $data->validFrom,
-            'valid_until' => $data->validUntil,
-            'provider' => Provider::STRIPE,
-            'provider_account_id' => $accountId,
-            'provider_promotion_code_id' => $promotionCode->id,
-            'provider_coupon_id' => $coupon->id,
-            'times_redeemed' => $promotionCode->times_redeemed,
-            'created_by' => $data->createdBy,
-        ]);
     }
 
     public function setActive(
