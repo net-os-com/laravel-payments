@@ -33,7 +33,9 @@ it('creates a Stripe code as coupon plus promotion code and mirrors it', functio
         DiscountCodeType::ONE_TIME, 'Welcome', null, 'welcome', 20, CarbonImmutable::today(), null,
     ));
 
-    expect($this->stripe->last('POST', '/v1/promotion_codes')['params'])->toMatchArray(['code' => 'WELCOME', 'max_redemptions' => 1])
+    expect($this->stripe->last('POST', '/v1/promotion_codes')['params'])->toMatchArray([
+        'code' => 'WELCOME', 'max_redemptions' => 1, 'metadata' => ['source' => 'app'],
+    ])
         ->and($code->provider_promotion_code_id)->toBe('promo_1')
         ->and($code->provider_account_id)->toBe('acct_test');
 });

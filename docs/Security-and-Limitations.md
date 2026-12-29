@@ -53,8 +53,8 @@ Until 1.0 the API may change between minor versions. This page lists what the pa
 | Accounts | One country and default currency for all accounts (`payments.stripe.country`, `.currency`). |
 | Checkout | `mode: payment` only (no subscriptions, no setup). No application fees, no `on_behalf_of`, no payment method configuration. |
 | Tax | Always Stripe Tax with tax-inclusive prices; no setting and no driver. The package does not check the account's tax status before creating a checkout. |
-| Discounts | Percentage discounts only. `code` is unique per tenant database, also across connected accounts. |
-| Discounts | The mirror's `times_redeemed` only follows Stripe when the app calls `syncRedemptions()` or `setActive()`. |
+| Discounts | Percentage discounts only. `code` is not unique; `validate()` prefers the active one. |
+| Discounts | The mirror's `times_redeemed` only follows Stripe through `syncRedemptions()`, `setActive()`, `sync()` and the discount code webhooks. |
 | Invoices | Read-only (`find()`). No credit notes, no resend. `number` and the links can be `null` until Stripe finalized the invoice. The links expire. |
 | Refunds | Not started from the package. Only `charge.refunded` is reported (`src/Drivers/Stripe/StripeWebhookDriver.php`); a refund that fails or is canceled afterwards is not. A refunded one-time code stays used. |
 | Drivers | `config('payments.drivers')` names one invoice and one discount code driver for the whole app, not per merchant or provider. |

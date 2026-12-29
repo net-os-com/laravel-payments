@@ -2,8 +2,10 @@
 
 namespace NetOS\Payments\Contracts;
 
+use Closure;
 use Illuminate\Support\Collection;
 use NetOS\Payments\Data\CreateDiscountCodeData;
+use NetOS\Payments\Data\DiscountCodeChangeData;
 use NetOS\Payments\Data\DiscountValidationData;
 use NetOS\Payments\Models\PaymentDiscountCode;
 use NetOS\Payments\PaymentContext;
@@ -35,6 +37,19 @@ interface ManagesDiscountCodes
      * Copies the provider's usage count to the mirror after a paid checkout used the code.
      */
     public function syncRedemptions(PaymentContext $context, PaymentDiscountCode $discountCode): PaymentDiscountCode;
+
+    /**
+     * Copies every code of the account to the mirror, including the ones created at the provider that the application
+     * could have created too.
+     *
+     * @param null|Closure(string): void $report Receives a line per code, and why a code is left out.
+     */
+    public function sync(PaymentContext $context, ?Closure $report = null): void;
+
+    /**
+     * Copies the code a PaymentDiscountCodeChanged event is about to the mirror.
+     */
+    public function applyChange(PaymentContext $context, DiscountCodeChangeData $change): void;
 
     /**
      * @return Collection<int, PaymentDiscountCode>

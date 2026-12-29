@@ -429,6 +429,7 @@ See [Webhooks](docs/Webhooks.md) for the full flow.
 | Event | Dispatched by | Properties | Use it to |
 | --- | --- | --- | --- |
 | `NetOS\Payments\Events\PaymentCheckoutUpdated` | `ProcessWebhookEventJob`, for every `checkout.session.*` event of a connected account | `Provider $provider`, `string $providerAccountId`, `string $providerCheckoutId` | Fetch the checkout and update whatever was being paid for (the package does not know that). |
+| `NetOS\Payments\Events\PaymentDiscountCodeChanged` | `ProcessWebhookEventJob`, for every coupon and promotion code event of a connected account | `Provider $provider`, `string $providerAccountId`, `DiscountCodeChangeData $change` | Select the tenant and call `Payments::discounts()->applyChange()`. See [Discount codes](docs/Discount-Codes.md#codes-created-in-stripe). |
 | `NetOS\Payments\Events\PaymentRefunded` | `ProcessWebhookEventJob`, for every `charge.refunded` event of a connected account | `Provider $provider`, `string $providerAccountId`, `RefundedPaymentData $refund` (`providerPaymentId`, `amountRefunded`, `isFullyRefunded`) | Update the app's own payment record. `amountRefunded` is everything refunded on the payment so far, not only this refund. |
 | `NetOS\Payments\Events\PaymentAccountUpdated` | `SyncPaymentAccountAction`, on every sync (webhook or app-initiated), and `DeactivatePaymentAccountAction` when it deactivates an account | `PaymentAccount $account` | React to status changes (e.g. notify the merchant when onboarding completes). |
 

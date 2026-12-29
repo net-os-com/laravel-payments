@@ -24,7 +24,7 @@ erDiagram
     }
     payment_discount_codes {
         bigint id PK
-        string code UK
+        string code
         string type
         tinyint percent_off
         string provider
@@ -119,14 +119,14 @@ Model `PaymentWebhookEvent`: `$guarded = ['id']`; casts `provider` → `Provider
 
 The mirror of a discount code at the provider: for Stripe, a coupon with its promotion code. The mirror keeps what Stripe has no field for: the description and the start date.
 
-Migration: `database/migrations/tenant/2026_11_05_000001_create_payment_discount_codes_table.php`
+Migrations: `database/migrations/tenant/2026_11_05_000001_create_payment_discount_codes_table.php` and `2026_12_28_000001_add_source_to_payment_discount_codes_table.php`
 
 | Column | Type | Null | Purpose |
 | --- | --- | --- | --- |
 | `id` | bigint, PK | no | |
 | `name` | string | no | Internal name. |
 | `description` | string | yes | |
-| `code` | string, **unique** | no | Upper case. Unique in the table, whatever the account. |
+| `code` | string, indexed | no | Upper case. Not unique: Stripe accepts a code again once the earlier one is inactive. |
 | `type` | string | no | `DiscountCodeType`: `one_time`, `long_term`. |
 | `percent_off` | unsigned tinyint | no | |
 | `valid_from` | date | no | Inclusive start. |
@@ -134,11 +134,13 @@ Migration: `database/migrations/tenant/2026_11_05_000001_create_payment_discount
 | `provider` | string | no | `Provider` value, e.g. `stripe`. |
 | `provider_account_id` | string | no | Account the coupon and promotion code live on. |
 | `provider_coupon_id` | string | no | Stripe coupon id. |
-| `provider_promotion_code_id` | string | no | Stripe promotion code id (`promo_...`); passed to Checkout. |
+| `provider_promotion_code_id` | string | no | Stripe promotion code id (`promo_...`); passed to Checkout. **Unique** together with `provider_account_id`. |
+| `source` | string | no | `DiscountCodeSource`: `app` (default) or `provider`, for codes created at the provider. |
 | `times_redeemed` | unsigned int, default 0 | no | A copy of Stripe's count, updated by `syncRedemptions()` and `setActive()`. |
 | `created_by` | unsigned bigint | yes | App user id. |
 | `deactivated_at` | timestamp | yes | Set by `setActive(false)`. |
 | `deactivated_by` | unsigned bigint | yes | App user id. |
+| `deleted_at` | timestamp | yes | Deleted at the provider. Not a soft delete: the row stays visible. |
 | `created_at`, `updated_at` | timestamps | yes | |
 
 Model `PaymentDiscountCode`:
@@ -147,6 +149,7 @@ Model `PaymentDiscountCode`:
 | --- | --- |
 | `$fillable` | all columns above except `id` and timestamps |
 | casts | `type` → `DiscountCodeType`, `provider` → `Provider`, `valid_from`/`valid_until` → `immutable_date`, `deactivated_at`/`created_at` → `immutable_datetime`, `percent_off` and `times_redeemed` → integer |
+| `scopeWhereStatusIn(Builder, list<DiscountCodeStatus> $statuses)` | the rows whose computed `status` is one of these |
 | `scopeWhereCode(Builder, string $code)` | `code = mb_strtoupper(mb_trim($code))` |
 | `status` attribute | Computed `DiscountCodeStatus`; see [Discount Codes](Discount-Codes.md#statuses-and-reasons). |
 

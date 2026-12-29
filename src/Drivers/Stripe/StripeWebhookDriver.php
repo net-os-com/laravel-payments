@@ -2,8 +2,10 @@
 
 namespace NetOS\Payments\Drivers\Stripe;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use NetOS\Payments\Contracts\TranslatesWebhooks;
+use NetOS\Payments\Data\DiscountCodeChangeData;
 use NetOS\Payments\Data\ProviderEventData;
 use NetOS\Payments\Data\RefundedPaymentData;
 use NetOS\Payments\Enums\Provider;
@@ -88,6 +90,28 @@ class StripeWebhookDriver implements TranslatesWebhooks
             providerPaymentId: $paymentIntentId,
             amountRefunded: (int) ($charge['amount_refunded'] ?? 0),
             isFullyRefunded: (bool) ($charge['refunded'] ?? false),
+        );
+    }
+
+    public function discountCodeChange(ProviderEventData $event): ?DiscountCodeChangeData
+    {
+        $isCoupon = in_array($event->type, ['coupon.created', 'coupon.updated', 'coupon.deleted'], true);
+
+        if (! $isCoupon && ! in_array($event->type, ['promotion_code.created', 'promotion_code.updated'], true)) {
+            return null;
+        }
+
+        $id = $event->payload['data']['object']['id'] ?? null;
+
+        if (! is_string($id)) {
+            return null;
+        }
+
+        return new DiscountCodeChangeData(
+            providerCouponId: $isCoupon ? $id : null,
+            providerPromotionCodeId: $isCoupon ? null : $id,
+            isDeleted: $event->type === 'coupon.deleted',
+            occurredAt: CarbonImmutable::createFromTimestamp($event->payload['created'] ?? now()->getTimestamp()),
         );
     }
 

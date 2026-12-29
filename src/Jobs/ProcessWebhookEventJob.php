@@ -8,6 +8,7 @@ use NetOS\Payments\Actions\DeactivatePaymentAccountAction;
 use NetOS\Payments\Actions\SyncPaymentAccountAction;
 use NetOS\Payments\Data\ProviderEventData;
 use NetOS\Payments\Events\PaymentCheckoutUpdated;
+use NetOS\Payments\Events\PaymentDiscountCodeChanged;
 use NetOS\Payments\Events\PaymentRefunded;
 use NetOS\Payments\Facades\Payments;
 use NetOS\Payments\Models\PaymentAccount;
@@ -79,6 +80,14 @@ class ProcessWebhookEventJob implements ShouldQueue
 
         if ($refund !== null) {
             PaymentRefunded::dispatch($event->provider, $event->provider_account_id, $refund);
+
+            return;
+        }
+
+        $discountCodeChange = $webhooks->discountCodeChange($data);
+
+        if ($discountCodeChange !== null) {
+            PaymentDiscountCodeChanged::dispatch($event->provider, $event->provider_account_id, $discountCodeChange);
 
             return;
         }
