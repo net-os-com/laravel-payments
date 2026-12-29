@@ -50,7 +50,7 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
         }
 
         $coupon = $this->stripe->coupons->create(array_filter([
-            'name' => mb_substr($data->name, 0, self::COUPON_NAME_MAX_LENGTH),
+            'name' => $this->couponName($data->name),
             'percent_off' => $data->percentOff,
             'duration' => 'once',
             'redeem_by' => $expiresAt,
@@ -98,7 +98,7 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
         $this->stripe->coupons->update(
             $discountCode->provider_coupon_id,
             [
-                'name' => mb_substr($name, 0, self::COUPON_NAME_MAX_LENGTH),
+                'name' => $this->couponName($name),
                 // A coupon has no description of its own. An empty value removes the key.
                 'metadata' => ['description' => $description ?? ''],
             ],
@@ -295,6 +295,8 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
                 'valid_until' => $expiresAt === [] ? null : $this->toDate(min($expiresAt)),
                 'provider_coupon_id' => $coupon->id,
             ]);
+        } elseif ($coupon->name && $coupon->name !== $this->couponName($discountCode->name)) {
+            $discountCode->fill(['name' => $coupon->name]);
         }
 
         // A coupon for one use is also used up when another code of it was redeemed.
@@ -311,6 +313,11 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
         $discountCode->save();
 
         return ($discountCode->wasRecentlyCreated ? 'created' : 'updated') . " as {$discountCode->status->value}";
+    }
+
+    private function couponName(string $name): string
+    {
+        return mb_substr($name, 0, self::COUPON_NAME_MAX_LENGTH);
     }
 
     private function isSingleUse(PromotionCode $promotionCode, Coupon $coupon): bool

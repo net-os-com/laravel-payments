@@ -40,6 +40,7 @@ interface ManagesDiscountCodes
 | | Stripe | Mirror row |
 | --- | --- | --- |
 | Percentage | coupon `percent_off` | `percent_off` |
+| Name | coupon `name`, at most 40 characters | `name` |
 | What the customer types | promotion code `code` | `code` |
 | Single use | promotion code `max_redemptions: 1` | `type = one_time` |
 | End date | coupon `redeem_by`, promotion code `expires_at` | `valid_until` |
@@ -214,6 +215,8 @@ Payments::discounts()->rename($context, $code, name: 'Spring offer', description
 ```
 
 Updates the coupon's name (truncated to 40 characters) and its `description` metadata at Stripe, and then the row. The other values can not change: a Stripe coupon is fixed after creating.
+
+A coupon that is renamed in Stripe also renames its code in the mirror, through `applyChange()` and `sync()`. The description is not copied back.
 
 ## Codes created in Stripe
 

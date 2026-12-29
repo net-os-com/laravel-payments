@@ -160,22 +160,34 @@ it('does not see a code that Stripe turned off by itself as deactivated', functi
     'expired' => [fn (): array => ['expires_at' => CarbonImmutable::parse('2026-12-27')->endOfDay()->getTimestamp()], DiscountCodeStatus::EXPIRED],
 ]);
 
-it('only copies the usage of a code the application created', function (): void {
+it('only copies the name and usage of a code the application created', function (): void {
     mirroredCode(['name' => 'Own name', 'description' => 'Own description', 'valid_from' => '2027-01-01']);
     $this->stripe->on('GET /v1/promotion_codes/promo_1', stripePromotionCode(['times_redeemed' => 7, 'metadata' => ['source' => 'app']]));
 
     Payments::discounts()->applyChange($this->context(), promotionCodeChange());
 
     $code = PaymentDiscountCode::query()->sole();
-    expect($code->name)->toBe('Own name')
+    expect($code->name)->toBe('Spring offer')
         ->and($code->description)->toBe('Own description')
         ->and($code->valid_from->toDateString())->toBe('2027-01-01')
         ->and($code->source)->toBe(DiscountCodeSource::APP)
         ->and($code->times_redeemed)->toBe(7);
 });
 
-it('updates every code of a changed coupon', function (): void {
-    mirroredCode(['source' => DiscountCodeSource::PROVIDER]);
+it('keeps the name of a code the application created when Stripe has no other one', function (string $name, ?string $couponName): void {
+    mirroredCode(['name' => $name]);
+    $this->stripe->on('GET /v1/promotion_codes/promo_1', stripePromotionCode(['metadata' => ['source' => 'app']], ['name' => $couponName]));
+
+    Payments::discounts()->applyChange($this->context(), promotionCodeChange());
+
+    expect(PaymentDiscountCode::query()->sole()->name)->toBe($name);
+})->with([
+    'shortened for Stripe' => [str_repeat('n', 45), str_repeat('n', 40)],
+    'removed in Stripe' => ['Own name', null],
+]);
+
+it('updates every code of a changed coupon', function (DiscountCodeSource $source): void {
+    mirroredCode(['source' => $source]);
     $this->stripe->on('GET /v1/promotion_codes', [
         'object' => 'list', 'url' => '/v1/promotion_codes', 'has_more' => false,
         'data' => [stripePromotionCode([], ['name' => 'Renamed'])],
@@ -185,7 +197,7 @@ it('updates every code of a changed coupon', function (): void {
 
     expect(PaymentDiscountCode::query()->sole()->name)->toBe('Renamed')
         ->and($this->stripe->last('GET', '/v1/promotion_codes')['params']['coupon'])->toBe('co_1');
-});
+})->with(DiscountCodeSource::cases());
 
 it('marks the codes of a deleted coupon as deleted, on the same account only', function (): void {
     $code = mirroredCode();
