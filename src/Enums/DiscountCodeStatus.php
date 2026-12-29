@@ -9,6 +9,7 @@ enum DiscountCodeStatus: string
     case USED = 'used';
     case EXPIRED = 'expired';
     case INACTIVE = 'inactive';
+    case DELETED = 'deleted';
 
     /**
      * Why a customer cannot use a code in this state, or null when they can.
@@ -19,7 +20,7 @@ enum DiscountCodeStatus: string
             self::ACTIVE => null,
             self::SCHEDULED => 'This code is not valid yet.',
             self::USED => 'This code has already been used.',
-            self::EXPIRED, self::INACTIVE => 'This code is no longer valid.',
+            self::EXPIRED, self::INACTIVE, self::DELETED => 'This code is no longer valid.',
         };
     }
 }

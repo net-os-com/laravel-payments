@@ -20,6 +20,12 @@ interface ManagesDiscountCodes
     /** Copies the provider's usage count to the mirror after a paid checkout used the code. */
     public function syncRedemptions(PaymentContext $context, PaymentDiscountCode $discountCode): PaymentDiscountCode;
 
+    /** Copies every code of the account to the mirror. */
+    public function sync(PaymentContext $context, ?Closure $report = null): void;
+
+    /** Copies the code a PaymentDiscountCodeChanged event is about to the mirror. */
+    public function applyChange(PaymentContext $context, DiscountCodeChangeData $change): void;
+
     public function list(PaymentContext $context): Collection; // Collection<int, PaymentDiscountCode>
 }
 ```
@@ -38,6 +44,8 @@ interface ManagesDiscountCodes
 | Description | no field | `description` |
 | Usage count | promotion code `times_redeemed` | `times_redeemed`, a copy |
 | On or off | promotion code `active` | `deactivated_at`, `deactivated_by` |
+| Who created it | metadata `source: app` on codes made by `create()` | `source` (`app` or `provider`) |
+| Deleted | the coupon is gone | `deleted_at` |
 
 The mirror keeps what Stripe has no field for, and lets the app list and validate codes without calling Stripe.
 
@@ -82,7 +90,7 @@ $code = Payments::discounts()->create($context, new CreateDiscountCodeData(
 | `createdBy` | `?int` | Id of the user who created it. |
 | `metadata` | `array<string, string>` | Stripe coupon and promotion code metadata; not stored in the mirror. |
 
-The package does not validate input. The app should check at least: the code format, uniqueness in `payment_discount_codes.code` (the column is unique), percent range and `validUntil >= validFrom`.
+The package does not validate input. The app should check at least: the code format, uniqueness of an active code in `payment_discount_codes.code` (the column is not unique, because Stripe accepts a code again once the earlier one is inactive), percent range and `validUntil >= validFrom`.
 
 ### What is created
 
@@ -140,13 +148,14 @@ A code created on an earlier connected account is therefore reported as `This co
 
 | Order | Condition | `DiscountCodeStatus` | `reason()` |
 | --- | --- | --- | --- |
-| 1 | `deactivated_at` is set | `INACTIVE` | This code is no longer valid. |
+| 1 | `deleted_at` is set | `DELETED` | This code is no longer valid. |
 | 2 | type `ONE_TIME` and `times_redeemed > 0` | `USED` | This code has already been used. |
 | 3 | `valid_until` before today | `EXPIRED` | This code is no longer valid. |
-| 4 | `valid_from` after today | `SCHEDULED` | This code is not valid yet. |
-| 5 | otherwise | `ACTIVE` | `null` (valid) |
+| 4 | `deactivated_at` is set | `INACTIVE` | This code is no longer valid. |
+| 5 | `valid_from` after today | `SCHEDULED` | This code is not valid yet. |
+| 6 | otherwise | `ACTIVE` | `null` (valid) |
 
-"Today" is `today()` in the app's timezone.
+"Today" is `today()` in the app's timezone. The scope `whereStatusIn()` filters on the same rules in the database.
 
 ### valid_from handling
 
@@ -180,7 +189,7 @@ Payments::discounts()->syncRedemptions($context, $code);
 
 The driver retrieves the promotion code on the code's own `provider_account_id` and copies `times_redeemed` into the row.
 
-The mirror only learns about a redemption through this call (or `setActive()`). Until then `validate()` still accepts a `ONE_TIME` code that was already used. Stripe enforces `max_redemptions` itself, so the limit holds at Stripe either way.
+The mirror learns about a redemption through this call, `setActive()`, `sync()` or a `promotion_code.updated` webhook. Until then `validate()` still accepts a `ONE_TIME` code that was already used. Stripe enforces `max_redemptions` itself, so the limit holds at Stripe either way.
 
 ## Activating and deactivating
 
@@ -190,9 +199,23 @@ Payments::discounts()->setActive($context, $code, isActive: false, actorId: $use
 
 Updates the promotion code's `active` at Stripe (on the code's own `provider_account_id`), copies `times_redeemed`, and sets or clears `deactivated_at` / `deactivated_by`.
 
-The discount and its usage history are kept. Nothing deletes codes.
+The discount and its usage history are kept. The package never deletes codes at Stripe.
 
 Other fields (`name`, `description`) can be updated directly on the model; that does not update the coupon name at Stripe.
+
+## Codes created in Stripe
+
+Subscribe the snapshot event destination to `coupon.created`, `coupon.updated`, `coupon.deleted`, `promotion_code.created` and `promotion_code.updated`. For each of them `ProcessWebhookEventJob` dispatches `PaymentDiscountCodeChanged`. The mirror is in the tenant database, so the app selects the tenant and passes the change on:
+
+```php
+Payments::discounts()->applyChange(new PaymentContext($event->provider, $event->providerAccountId), $event->change);
+```
+
+`applyChange()` reads the current values from Stripe instead of the payload, because events can arrive in any order. `sync()` does the same for every code of the account; call it when an account becomes active. Pass a closure to receive a line per code, with the reason when one is left out, and the coupons without a promotion code.
+
+A code from Stripe is only stored when the app could have created it: a whole percentage, for one use (on the promotion code or the coupon) or without a maximum, not limited to products, customers, first orders or a minimum amount. It gets `source = provider`, its creation date as `valid_from`, and the earliest expiry of the coupon and the promotion code as `valid_until`. A code with metadata `source: app` that has no row yet is skipped, because `create()` stores it.
+
+Stripe also deactivates a code that is used up or expired. That does not set `deactivated_at`. For other codes `deactivated_at` is the moment the app heard about it, because Stripe does not keep that date.
 
 ## Listing
 

@@ -3,6 +3,7 @@
 namespace NetOS\Payments\Contracts;
 
 use Illuminate\Http\Request;
+use NetOS\Payments\Data\DiscountCodeChangeData;
 use NetOS\Payments\Data\ProviderEventData;
 use NetOS\Payments\Data\RefundedPaymentData;
 
@@ -32,4 +33,9 @@ interface TranslatesWebhooks
      * The payment that was refunded at the provider, or null when it is not a refund event.
      */
     public function refundedPayment(ProviderEventData $event): ?RefundedPaymentData;
+
+    /**
+     * The discount code that changed at the provider, or null when the event is not about one.
+     */
+    public function discountCodeChange(ProviderEventData $event): ?DiscountCodeChangeData;
 }

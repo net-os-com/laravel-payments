@@ -34,6 +34,9 @@ interface TranslatesWebhooks
 
     /** The payment that was refunded at the provider, or null when it is not a refund event. */
     public function refundedPayment(ProviderEventData $event): ?RefundedPaymentData;
+
+    /** The discount code that changed at the provider, or null when the event is not about one. */
+    public function discountCodeChange(ProviderEventData $event): ?DiscountCodeChangeData;
 }
 ```
 
@@ -115,7 +118,9 @@ flowchart TD
     Co -->|yes| Fire[dispatch PaymentCheckoutUpdated] --> Ok
     Co -->|no| Ref{"refundedPayment(event) not null?<br/>(type is charge.refunded)"}
     Ref -->|yes| FireRef[dispatch PaymentRefunded] --> Ok
-    Ref -->|no| Acc{"isAccountDisconnected(type) or isAccountEvent(type)?<br/>(account.application.deauthorized, account.updated, tax.settings.updated, or starts with v2.core.account)"}
+    Ref -->|no| Disc{"discountCodeChange(event) not null?<br/>(coupon.* or promotion_code.*)"}
+    Disc -->|yes| FireDisc[dispatch PaymentDiscountCodeChanged] --> Ok
+    Disc -->|no| Acc{"isAccountDisconnected(type) or isAccountEvent(type)?<br/>(account.application.deauthorized, account.updated, tax.settings.updated, or starts with v2.core.account)"}
     Acc -->|no| Ok
     Acc -->|yes| Find[find PaymentAccount by provider + account id]
     Find --> Has{found?}

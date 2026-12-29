@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use NetOS\Payments\Enums\PaymentAccountStatus;
 use NetOS\Payments\Events\PaymentCheckoutUpdated;
+use NetOS\Payments\Events\PaymentDiscountCodeChanged;
 use NetOS\Payments\Jobs\ProcessWebhookEventJob;
 use NetOS\Payments\Models\PaymentAccount;
 use NetOS\Payments\Models\PaymentWebhookEvent;
@@ -168,3 +169,27 @@ it('syncs the account when its tax settings or invoice settings change', functio
     expect($account->fresh()->synced_at)->not->toBeNull()
         ->and($account->fresh()->configuration->taxStatus)->toBe('active');
 })->with(['tax.settings.updated', 'account.updated']);
+
+it('announces a changed discount code', function (string $type, string $id, ?string $couponId, ?string $promotionCodeId, bool $isDeleted): void {
+    Event::fake([PaymentDiscountCodeChanged::class]);
+
+    postWebhook($this, json_encode([
+        'id' => 'evt_1', 'object' => 'event', 'type' => $type, 'account' => 'acct_test', 'created' => 1_798_000_000,
+        'data' => ['object' => ['id' => $id]],
+    ], JSON_THROW_ON_ERROR))->assertNoContent();
+
+    Event::assertDispatched(
+        PaymentDiscountCodeChanged::class,
+        fn (PaymentDiscountCodeChanged $event): bool => $event->providerAccountId === 'acct_test'
+            && $event->change->providerCouponId === $couponId
+            && $event->change->providerPromotionCodeId === $promotionCodeId
+            && $event->change->isDeleted === $isDeleted
+            && $event->change->occurredAt->getTimestamp() === 1_798_000_000,
+    );
+})->with([
+    ['coupon.created', 'co_1', 'co_1', null, false],
+    ['coupon.updated', 'co_1', 'co_1', null, false],
+    ['coupon.deleted', 'co_1', 'co_1', null, true],
+    ['promotion_code.created', 'promo_1', null, 'promo_1', false],
+    ['promotion_code.updated', 'promo_1', null, 'promo_1', false],
+]);
