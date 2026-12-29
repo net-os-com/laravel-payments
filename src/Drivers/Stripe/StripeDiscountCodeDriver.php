@@ -54,7 +54,7 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
             'percent_off' => $data->percentOff,
             'duration' => 'once',
             'redeem_by' => $expiresAt,
-            'metadata' => $metadata,
+            'metadata' => [...$metadata, ...array_filter(['description' => $data->description])],
         ], fn (mixed $value): bool => $value !== null), $options);
 
         try {
@@ -87,6 +87,27 @@ class StripeDiscountCodeDriver implements ManagesDiscountCodes
 
             throw $exception;
         }
+    }
+
+    public function rename(
+        PaymentContext $context,
+        PaymentDiscountCode $discountCode,
+        string $name,
+        ?string $description,
+    ): PaymentDiscountCode {
+        $this->stripe->coupons->update(
+            $discountCode->provider_coupon_id,
+            [
+                'name' => mb_substr($name, 0, self::COUPON_NAME_MAX_LENGTH),
+                // A coupon has no description of its own. An empty value removes the key.
+                'metadata' => ['description' => $description ?? ''],
+            ],
+            ['stripe_account' => $discountCode->provider_account_id],
+        );
+
+        $discountCode->update(['name' => $name, 'description' => $description]);
+
+        return $discountCode;
     }
 
     public function setActive(
