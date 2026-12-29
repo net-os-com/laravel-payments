@@ -7,6 +7,7 @@ use Illuminate\Support\Collection;
 use NetOS\Payments\Data\CreateDiscountCodeData;
 use NetOS\Payments\Data\DiscountCodeChangeData;
 use NetOS\Payments\Data\DiscountValidationData;
+use NetOS\Payments\Exceptions\DiscountCodeExistsException;
 use NetOS\Payments\Models\PaymentDiscountCode;
 use NetOS\Payments\PaymentContext;
 
@@ -16,6 +17,11 @@ use NetOS\Payments\PaymentContext;
  */
 interface ManagesDiscountCodes
 {
+    /**
+     * Creates the code at the provider and in the mirror, or in neither of them.
+     *
+     * @throws DiscountCodeExistsException when the account already has an active code with the same text
+     */
     public function create(PaymentContext $context, CreateDiscountCodeData $data): PaymentDiscountCode;
 
     /**
