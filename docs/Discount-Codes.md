@@ -11,6 +11,9 @@ interface ManagesDiscountCodes
 {
     public function create(PaymentContext $context, CreateDiscountCodeData $data): PaymentDiscountCode;
 
+    /** Changes the name and description, the only values that can change after creating. */
+    public function rename(PaymentContext $context, PaymentDiscountCode $discountCode, string $name, ?string $description): PaymentDiscountCode;
+
     /** Turns the code on or off; the discount and its usage history are kept. */
     public function setActive(PaymentContext $context, PaymentDiscountCode $discountCode, bool $isActive, ?int $actorId = null): PaymentDiscountCode;
 
@@ -41,7 +44,7 @@ interface ManagesDiscountCodes
 | Single use | promotion code `max_redemptions: 1` | `type = one_time` |
 | End date | coupon `redeem_by`, promotion code `expires_at` | `valid_until` |
 | Start date | no field | `valid_from` |
-| Description | no field | `description` |
+| Description | coupon metadata `description` | `description` |
 | Usage count | promotion code `times_redeemed` | `times_redeemed`, a copy |
 | On or off | promotion code `active` | `deactivated_at`, `deactivated_by` |
 | Who created it | metadata `source: app` on codes made by `create()` | `source` (`app` or `provider`) |
@@ -82,7 +85,7 @@ $code = Payments::discounts()->create($context, new CreateDiscountCodeData(
 | --- | --- | --- |
 | `type` | `DiscountCodeType` | |
 | `name` | `string` | Stripe coupon name is truncated to 40 characters. |
-| `description` | `?string` | Stored in the mirror only. |
+| `description` | `?string` | Stored in the metadata of the coupon, which has no description of its own. |
 | `code` | `string` | What the customer types. Stored upper-cased with `mb_strtoupper()`. |
 | `percentOff` | `int` | 1 to 100 makes sense; the package does not validate it. |
 | `validFrom` | `CarbonImmutable` | Stored in the mirror only (Stripe has no start date). |
@@ -204,7 +207,13 @@ Updates the promotion code's `active` at Stripe (on the code's own `provider_acc
 
 The discount and its usage history are kept. The package never deletes codes at Stripe.
 
-Other fields (`name`, `description`) can be updated directly on the model; that does not update the coupon name at Stripe.
+## Renaming
+
+```php
+Payments::discounts()->rename($context, $code, name: 'Spring offer', description: null);
+```
+
+Updates the coupon's name (truncated to 40 characters) and its `description` metadata at Stripe, and then the row. The other values can not change: a Stripe coupon is fixed after creating.
 
 ## Codes created in Stripe
 

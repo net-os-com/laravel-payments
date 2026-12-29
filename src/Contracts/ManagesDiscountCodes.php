@@ -25,6 +25,16 @@ interface ManagesDiscountCodes
     public function create(PaymentContext $context, CreateDiscountCodeData $data): PaymentDiscountCode;
 
     /**
+     * Changes the name and description, the only values that can change after creating.
+     */
+    public function rename(
+        PaymentContext $context,
+        PaymentDiscountCode $discountCode,
+        string $name,
+        ?string $description,
+    ): PaymentDiscountCode;
+
+    /**
      * Turns the code on or off; the discount and its usage history are kept.
      */
     public function setActive(

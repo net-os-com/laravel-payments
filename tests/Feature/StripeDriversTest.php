@@ -2,6 +2,7 @@
 
 use Carbon\CarbonImmutable;
 use NetOS\Payments\Data\CreateDiscountCodeData;
+use NetOS\Payments\Enums\DiscountCodeStatus;
 use NetOS\Payments\Enums\DiscountCodeType;
 use NetOS\Payments\Exceptions\DiscountCodeExistsException;
 use NetOS\Payments\Facades\Payments;
@@ -32,12 +33,13 @@ it('creates a Stripe code as coupon plus promotion code and mirrors it', functio
     $ctx = $this->context();
 
     $code = Payments::discounts()->create($ctx, new CreateDiscountCodeData(
-        DiscountCodeType::ONE_TIME, 'Welcome', null, 'welcome', 20, CarbonImmutable::today(), null,
+        DiscountCodeType::ONE_TIME, 'Welcome', 'For new guests', 'welcome', 20, CarbonImmutable::today(), null,
     ));
 
     expect($this->stripe->last('POST', '/v1/promotion_codes')['params'])->toMatchArray([
         'code' => 'WELCOME', 'max_redemptions' => 1, 'metadata' => ['source' => 'app'],
     ])
+        ->and($this->stripe->last('POST', '/v1/coupons')['params']['metadata'])->toBe(['source' => 'app', 'description' => 'For new guests'])
         ->and($code->provider_promotion_code_id)->toBe('promo_1')
         ->and($code->provider_account_id)->toBe('acct_test');
 });
@@ -82,6 +84,55 @@ it('refuses a code that is already active on the account, before creating anythi
 
     expect($this->stripe->last('GET', '/v1/promotion_codes')['params'])->toMatchArray(['code' => 'WELCOME'])
         ->and($this->stripe->count('POST', '/v1/coupons'))->toBe(0);
+});
+
+it('renames a code on its coupon and in the mirror', function (?string $description, string $metadata): void {
+    $this->stripe->on('POST /v1/coupons/co_1', ['id' => 'co_1', 'object' => 'coupon']);
+    $code = PaymentDiscountCode::query()->create([
+        'name' => 'Old', 'description' => 'Old description', 'code' => 'WELCOME', 'type' => DiscountCodeType::LONG_TERM,
+        'percent_off' => 10, 'valid_from' => CarbonImmutable::today(), 'provider' => 'stripe', 'provider_account_id' => 'acct_test',
+        'provider_coupon_id' => 'co_1', 'provider_promotion_code_id' => 'promo_1',
+    ]);
+
+    Payments::discounts()->rename($this->context(), $code, str_repeat('n', 45), $description);
+
+    expect($this->stripe->last('POST', '/v1/coupons/co_1')['params'])
+        ->toMatchArray(['name' => str_repeat('n', 40), 'metadata' => ['description' => $metadata]]);
+    $this->assertDatabaseHas('payment_discount_codes', ['id' => $code->id, 'name' => str_repeat('n', 45), 'description' => $description]);
+})->with([
+    'with a description' => ['New description', 'New description'],
+    'without a description' => [null, ''],
+]);
+
+it('keeps the name in the mirror when Stripe refuses it', function (): void {
+    $this->stripe->on('POST /v1/coupons/co_1', ['error' => ['type' => 'invalid_request_error', 'message' => 'Refused']], 400);
+    $code = PaymentDiscountCode::query()->create([
+        'name' => 'Old', 'code' => 'WELCOME', 'type' => DiscountCodeType::LONG_TERM, 'percent_off' => 10,
+        'valid_from' => CarbonImmutable::today(), 'provider' => 'stripe', 'provider_account_id' => 'acct_test',
+        'provider_coupon_id' => 'co_1', 'provider_promotion_code_id' => 'promo_1',
+    ]);
+
+    expect(fn () => Payments::discounts()->rename($this->context(), $code, 'New', null))->toThrow(InvalidRequestException::class);
+
+    $this->assertDatabaseHas('payment_discount_codes', ['id' => $code->id, 'name' => 'Old']);
+});
+
+it('has the new status right after turning a code off and on', function (): void {
+    $this->stripe->on('POST /v1/promotion_codes/promo_1', ['id' => 'promo_1', 'object' => 'promotion_code', 'times_redeemed' => 2]);
+    $code = PaymentDiscountCode::query()->create([
+        'name' => 'Welcome', 'code' => 'WELCOME', 'type' => DiscountCodeType::LONG_TERM, 'percent_off' => 10,
+        'valid_from' => CarbonImmutable::today(), 'provider' => 'stripe', 'provider_account_id' => 'acct_test',
+        'provider_coupon_id' => 'co_1', 'provider_promotion_code_id' => 'promo_1',
+    ]);
+    expect($code->status)->toBe(DiscountCodeStatus::ACTIVE);
+
+    Payments::discounts()->setActive($this->context(), $code, false, 7);
+    expect($code->status)->toBe(DiscountCodeStatus::INACTIVE)
+        ->and($code->deactivated_by)->toBe(7)
+        ->and($code->times_redeemed)->toBe(2);
+
+    Payments::discounts()->setActive($this->context(), $code, true, 7);
+    expect($code->status)->toBe(DiscountCodeStatus::ACTIVE)->and($code->deactivated_by)->toBeNull();
 });
 
 it('only validates Stripe codes of the connected account', function (): void {

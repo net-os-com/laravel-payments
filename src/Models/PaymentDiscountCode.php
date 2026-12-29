@@ -123,7 +123,7 @@ class PaymentDiscountCode extends Model
             $this->deactivated_at !== null => DiscountCodeStatus::INACTIVE,
             $this->valid_from->isAfter(today()) => DiscountCodeStatus::SCHEDULED,
             default => DiscountCodeStatus::ACTIVE,
-        });
+        })->withoutObjectCaching();
     }
 
     protected function casts(): array
