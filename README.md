@@ -185,7 +185,7 @@ Each manager extends `Illuminate\Support\Manager`, so drivers are created once p
 
 | Concern | Where it happens |
 | --- | --- |
-| Tax | Stripe Tax inside Checkout (`automatic_tax`). Prices are tax-inclusive. There is no tax driver; `Payments::accounts($context)->configuration($context)` reports the account's Stripe Tax status and registrations. |
+| Tax | Stripe Tax inside Checkout (`automatic_tax`). Prices include tax unless `taxBehavior` is `EXCLUSIVE`. There is no tax driver; `Payments::accounts($context)->configuration($context)` reports the account's Stripe Tax status and registrations. |
 | Discount codes | A Stripe coupon with a promotion code on the connected account, mirrored in `payment_discount_codes`. Checkout applies the code. |
 | Invoices | Stripe creates, numbers and emails the invoice inside Checkout. The app reads it with `find()`. |
 | Refunds | The account holder refunds in the Stripe dashboard. The package reports it with the `PaymentRefunded` event. |

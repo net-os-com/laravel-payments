@@ -25,7 +25,7 @@ Two limits to know before starting:
 
 - **Stateless.** A driver instance is cached by its manager and reused for every merchant in the process. Take everything merchant-specific from the `PaymentContext` argument. Constructor arguments may only hold process-wide things (clients, config).
 - **Account calls through `requireAccount()`.** It throws `AccountNotConnectedException` when no account is connected.
-- **Return the package's DTOs** (`ProviderCheckoutData`, `InvoiceData`, ...), with amounts in minor units including tax.
+- **Return the package's DTOs** (`ProviderCheckoutData`, `InvoiceData`, ...), with amounts in minor units; `amountTotal` includes tax.
 - **Do not catch provider exceptions** unless you can handle them; the host app decides how to present them.
 
 ## Registering a driver
@@ -98,7 +98,7 @@ Tax is the one capability without a seam. To calculate tax in the app:
 2. **Register it over the Stripe one**: `CheckoutManager::extend('stripe', ...)`.
 3. **Get the rate to the driver.** `CheckoutLineItemData` has `description`, `unitAmount` and `quantity`, and no tax field. The driver has to derive the rate from something else it receives (for example `CreateCheckoutData::$metadata`), or the DTO has to change in the package.
 
-The amounts the package passes around stay tax-inclusive either way.
+The totals the package returns include tax either way.
 
 ## Refunds from the application
 

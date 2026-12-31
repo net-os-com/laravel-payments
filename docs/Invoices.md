@@ -20,7 +20,7 @@ interface ProvidesInvoices
 `StripeCheckoutDriver` turns on `invoice_creation` in every Checkout Session. The invoice is created on the connected account with:
 
 - `description` (`CreateCheckoutData::$description`), `footer` (`CreateCheckoutData::$invoiceFooter`) and `metadata`;
-- `rendering_options.amount_tax_display: include_inclusive_tax`;
+- `rendering_options.amount_tax_display`: `include_inclusive_tax`, or `exclude_tax` for prices without tax;
 - the Stripe customer, billing address and tax id from Checkout.
 
 After payment, `ProviderCheckoutData::$providerInvoiceId` holds the invoice id (`in_...`). Store it with the app's payment record.
