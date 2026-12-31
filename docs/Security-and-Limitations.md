@@ -39,7 +39,7 @@ Until 1.0 the API may change between minor versions. This page lists what the pa
 
 ### Money handling
 
-- All amounts are integers in minor units, tax-inclusive. The package does not validate amounts, currencies or percentages; Stripe rejects some invalid values. `StripeCheckoutDriver::create()` does check one thing before calling Stripe: `expiresAt` must be 30 minutes to 24 hours ahead (`InvalidArgumentException`).
+- All amounts are integers in minor units. The package does not validate amounts, currencies or percentages; Stripe rejects some invalid values. `StripeCheckoutDriver::create()` does check one thing before calling Stripe: `expiresAt` must be 30 minutes to 24 hours ahead (`InvalidArgumentException`).
 - Checkouts are direct charges on the connected account. The account itself is created with `fees_collector` and `losses_collector` set to `stripe` (`defaults.responsibilities`). The platform takes no application fee in this version.
 - Refunds are made by the account holder in their own Stripe dashboard. The package cannot move money back.
 
@@ -52,7 +52,7 @@ Until 1.0 the API may change between minor versions. This page lists what the pa
 | Accounts | `create()` does not persist a `PaymentAccount`; the app must. No method to update the display name, statement descriptor or support details after creation. Deactivating only changes the local row; nothing is disconnected at Stripe. |
 | Accounts | One country and default currency for all accounts (`payments.stripe.country`, `.currency`). |
 | Checkout | `mode: payment` only (no subscriptions, no setup). No application fees, no `on_behalf_of`, no payment method configuration. |
-| Tax | Always Stripe Tax with tax-inclusive prices; no setting and no driver. The package does not check the account's tax status before creating a checkout. |
+| Tax | Always Stripe Tax, for prices with or without tax; no driver. The package does not check the account's tax status before creating a checkout. |
 | Discounts | Percentage discounts only. `code` is not unique; `validate()` prefers the active one. |
 | Discounts | The mirror's `times_redeemed` only follows Stripe through `syncRedemptions()`, `setActive()`, `sync()` and the discount code webhooks. |
 | Invoices | Read-only (`find()`). No credit notes, no resend. `number` and the links can be `null` until Stripe finalized the invoice. The links expire. |

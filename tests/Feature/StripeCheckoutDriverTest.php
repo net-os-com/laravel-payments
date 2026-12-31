@@ -4,6 +4,7 @@ use Carbon\CarbonImmutable;
 use NetOS\Payments\Data\CheckoutLineItemData;
 use NetOS\Payments\Data\CreateCheckoutData;
 use NetOS\Payments\Enums\CheckoutStatus;
+use NetOS\Payments\Enums\TaxBehavior;
 use NetOS\Payments\Facades\Payments;
 
 function stripeSession(array $overrides = []): array
@@ -29,6 +30,8 @@ function checkoutData(array $overrides = []): CreateCheckoutData
         description: 'Desk booking',
         metadata: ['payment_uuid' => 'p-1'],
         buttonColor: $overrides['buttonColor'] ?? null,
+        taxBehavior: $overrides['taxBehavior'] ?? TaxBehavior::INCLUSIVE,
+        paymentMethods: $overrides['paymentMethods'] ?? null,
     );
 }
 
@@ -69,6 +72,37 @@ it('leaves the pay button to the branding of the account without a color', funct
     Payments::checkouts($ctx)->create($ctx, checkoutData());
 
     expect($this->stripe->last('POST', '/v1/checkout/sessions')['params'])->not->toHaveKey('branding_settings');
+});
+
+it('lets Stripe add the tax to prices without tax', function (): void {
+    $ctx = $this->context();
+
+    Payments::checkouts($ctx)->create($ctx, checkoutData(['taxBehavior' => TaxBehavior::EXCLUSIVE]));
+
+    $params = $this->stripe->last('POST', '/v1/checkout/sessions')['params'];
+
+    expect($params['line_items'][0]['price_data']['tax_behavior'])->toBe('exclusive')
+        ->and($params['invoice_creation']['invoice_data']['rendering_options'])->toBe(['amount_tax_display' => 'exclude_tax']);
+});
+
+it('sends prices including tax by default', function (): void {
+    $ctx = $this->context();
+
+    Payments::checkouts($ctx)->create($ctx, checkoutData());
+
+    $params = $this->stripe->last('POST', '/v1/checkout/sessions')['params'];
+
+    expect($params['line_items'][0]['price_data']['tax_behavior'])->toBe('inclusive')
+        ->and($params['invoice_creation']['invoice_data']['rendering_options'])->toBe(['amount_tax_display' => 'include_inclusive_tax'])
+        ->and($params)->not->toHaveKey('allowed_payment_method_types');
+});
+
+it('limits the payment methods', function (): void {
+    $ctx = $this->context();
+
+    Payments::checkouts($ctx)->create($ctx, checkoutData(['paymentMethods' => ['card', 'ideal']]));
+
+    expect($this->stripe->last('POST', '/v1/checkout/sessions')['params']['allowed_payment_method_types'])->toBe(['card', 'ideal']);
 });
 
 it('refuses an expiry Stripe does not accept', function (int $minutes): void {

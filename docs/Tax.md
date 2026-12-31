@@ -11,14 +11,14 @@ Stripe Tax calculates the tax inside the checkout. The package has no tax contra
 | Parameter | Value | Effect |
 | --- | --- | --- |
 | `automatic_tax.enabled` | `true` | Stripe Tax works out the rate from the customer's billing details. |
-| `line_items[].price_data.tax_behavior` | `inclusive` | The price already contains the tax; Stripe never adds tax on top. |
+| `line_items[].price_data.tax_behavior` | `inclusive` or `exclusive` | `CreateCheckoutData::$taxBehavior`. Inclusive (default): the price already contains the tax. Exclusive: Stripe adds the tax to the price. |
 | `billing_address_collection` | `required` | Stripe Tax needs the customer's address. |
 | `tax_id_collection.enabled` | `true` | A business customer can enter a tax id. |
-| `invoice_creation.invoice_data.rendering_options.amount_tax_display` | `include_inclusive_tax` | The invoice shows amounts including tax. |
+| `invoice_creation.invoice_data.rendering_options.amount_tax_display` | `include_inclusive_tax` or `exclude_tax` | The invoice shows the line amounts the way they were sent. |
 
 Consequences:
 
-- All amounts the app sends (`CheckoutLineItemData::$unitAmount`) are **tax-inclusive** minor units. The customer pays exactly that amount, minus a discount.
+- With `TaxBehavior::INCLUSIVE` the customer pays exactly the amounts the app sends (`CheckoutLineItemData::$unitAmount`), minus a discount. With `TaxBehavior::EXCLUSIVE` Stripe adds the tax: `amountTotal - amountTax` is what the app sent, minus a discount.
 - The app does not know the tax amount before payment. After payment it is in `ProviderCheckoutData::$amountTax`.
 - There is no setting to turn Stripe Tax off.
 

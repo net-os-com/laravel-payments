@@ -155,7 +155,7 @@ Model `PaymentDiscountCode`:
 
 ## Money
 
-All amounts are integers in minor units (cents) and **include tax**.
+All amounts are integers in minor units (cents). Totals include tax.
 
 ## What the package does not store
 

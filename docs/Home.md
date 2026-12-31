@@ -14,7 +14,7 @@
 | [Payment Context](Payment-Context.md) | `PaymentContext` and who builds it. |
 | [Accounts and Onboarding](Accounts-and-Onboarding.md) | Stripe Connect Accounts v2, account links, refresh and return, defaults and branding, account status and sync. |
 | [Checkout](Checkout.md) | `CreateCheckoutData`, line items, what every session contains, returning customers, expiry, statuses. |
-| [Tax](Tax.md) | Stripe Tax inside Checkout, tax-inclusive prices, the account's tax status. |
+| [Tax](Tax.md) | Stripe Tax inside Checkout, prices with or without tax, the account's tax status. |
 | [Discount Codes](Discount-Codes.md) | Coupons and promotion codes, the mirror table, validation, statuses, syncing redemptions. |
 | [Invoices](Invoices.md) | Invoices created by Stripe in Checkout, reading one with `find()`, expiring links. |
 | [Refunds](Refunds.md) | Refunds made in the Stripe dashboard and the `PaymentRefunded` event. |

@@ -33,13 +33,15 @@ Implemented by `StripeCheckoutDriver`. All three methods call `$context->require
 | `metadata` | `array<string, string>` | no | Copied to the session, the PaymentIntent and the Stripe invoice. |
 | `providerCustomerId` | `?string` | no | A returning customer at the provider (`cus_...`). `null` creates a new customer from the email. |
 | `buttonColor` | `?string` | no | Hex color of the pay button, sent as `branding_settings.button_color`. Stripe Checkout ignores the primary color of the account's branding. `null` leaves the button to that branding. Stripe documents no automatic text color, so pass a color with enough contrast with white. |
+| `taxBehavior` | `TaxBehavior` | no | `INCLUSIVE` (default) or `EXCLUSIVE`: whether the line amounts contain the tax or Stripe adds it. See [Tax](Tax.md). |
+| `paymentMethods` | `?list<string>` | no | Stripe names, e.g. `['card', 'ideal']`, sent as `allowed_payment_method_types`. `null` offers every method that is on for the account. Google Pay and Apple Pay come with `card`. Stripe leaves out a method the account can not use, and refuses the checkout when none is left. |
 
 ### CheckoutLineItemData
 
 | Property | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `description` | `string` | | Stripe `product_data.name`. |
-| `unitAmount` | `int` | | Minor units, **including tax**. |
+| `unitAmount` | `int` | | Minor units, including or excluding tax as set by `taxBehavior`. |
 | `quantity` | `int` | `1` | |
 
 ## What every session contains
@@ -47,7 +49,7 @@ Implemented by `StripeCheckoutDriver`. All three methods call `$context->require
 ```php
 $params = [
     'mode' => 'payment',
-    'line_items' => [...],            // price_data with currency, unit_amount, tax_behavior inclusive
+    'line_items' => [...],            // price_data with currency, unit_amount, tax_behavior
     'payment_intent_data' => ['description' => ..., 'metadata' => ..., 'receipt_email' => ...],
     'success_url' => ..., 'cancel_url' => ..., 'expires_at' => ..., 'metadata' => ...,
     'billing_address_collection' => 'required',
@@ -57,7 +59,7 @@ $params = [
         'enabled' => true,
         'invoice_data' => [
             'description' => ..., 'footer' => ..., 'metadata' => ...,
-            'rendering_options' => ['amount_tax_display' => 'include_inclusive_tax'],
+            'rendering_options' => ['amount_tax_display' => ...],
         ],
     ],
 ];
@@ -65,7 +67,7 @@ $params = [
 
 | Part | Effect |
 | --- | --- |
-| `tax_behavior: inclusive` on every price | Amounts always include tax. See [Tax](Tax.md). |
+| `tax_behavior` on every price | Whether the amounts include tax. See [Tax](Tax.md). |
 | `automatic_tax` | Stripe Tax calculates the tax from the customer's details. |
 | `billing_address_collection`, `tax_id_collection` | The customer always enters a billing address and can enter a tax id. Returned as `ProviderCheckoutData::$customer`. |
 | `invoice_creation` | Stripe creates, numbers and emails the invoice. Empty values of `invoice_data` are filtered out. See [Invoices](Invoices.md). |

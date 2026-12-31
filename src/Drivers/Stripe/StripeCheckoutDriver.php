@@ -8,6 +8,7 @@ use NetOS\Payments\Data\CreateCheckoutData;
 use NetOS\Payments\Data\CustomerDetailsData;
 use NetOS\Payments\Data\ProviderCheckoutData;
 use NetOS\Payments\Enums\CheckoutStatus;
+use NetOS\Payments\Enums\TaxBehavior;
 use NetOS\Payments\PaymentContext;
 use InvalidArgumentException;
 use Stripe\Checkout\Session;
@@ -38,7 +39,7 @@ class StripeCheckoutDriver implements ProcessesCheckouts
                 'price_data' => [
                     'currency' => $data->currency,
                     'unit_amount' => $item->unitAmount,
-                    'tax_behavior' => 'inclusive',
+                    'tax_behavior' => $data->taxBehavior->value,
                     'product_data' => ['name' => $item->description],
                 ],
             ], $data->lineItems),
@@ -61,7 +62,9 @@ class StripeCheckoutDriver implements ProcessesCheckouts
                     'description' => $data->description,
                     'footer' => $data->invoiceFooter,
                     'metadata' => $data->metadata,
-                    'rendering_options' => ['amount_tax_display' => 'include_inclusive_tax'],
+                    'rendering_options' => [
+                        'amount_tax_display' => $data->taxBehavior === TaxBehavior::EXCLUSIVE ? 'exclude_tax' : 'include_inclusive_tax',
+                    ],
                 ]),
             ],
         ];
@@ -75,6 +78,11 @@ class StripeCheckoutDriver implements ProcessesCheckouts
         // code field is never offered: Stripe promotion codes have no start date, so it would accept scheduled codes.
         if ($data->providerPromotionCodeId !== null) {
             $params['discounts'] = [['promotion_code' => $data->providerPromotionCodeId]];
+        }
+
+        // Google Pay and Apple Pay come with card. Stripe leaves out a method the account can not use.
+        if ($data->paymentMethods !== null) {
+            $params['allowed_payment_method_types'] = $data->paymentMethods;
         }
 
         // Stripe Checkout does not use the primary color of the account's branding.

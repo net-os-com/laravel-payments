@@ -77,7 +77,7 @@ Tax, discount codes and invoices are not separate steps around the checkout: `St
 
 | Concern | In the session |
 | --- | --- |
-| Tax | `automatic_tax.enabled` (Stripe Tax); every price has `tax_behavior: inclusive`. |
+| Tax | `automatic_tax.enabled` (Stripe Tax); `taxBehavior` says whether prices include it. |
 | Discount code | `discounts: [{ promotion_code }]` when `CreateCheckoutData::$providerPromotionCodeId` is given. Stripe's own code field is never offered. |
 | Invoice | `invoice_creation.enabled`; Stripe creates, numbers and emails it. |
 | Billing details | `billing_address_collection: required` and `tax_id_collection.enabled`; returned as `ProviderCheckoutData::$customer`. |

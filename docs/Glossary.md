@@ -16,7 +16,7 @@
 | **Driver** | A class implementing a capability contract, e.g. `StripeCheckoutDriver`. |
 | **Event destination** | Stripe's configuration that sends events to a URL, with its own signing secret. |
 | **Host app** | The Laravel application that installs the package. |
-| **Inclusive tax** | Tax included in the price; the package always works with tax-inclusive amounts. |
+| **Inclusive tax** | Tax included in the price; the default. With exclusive tax the provider adds it to the price. |
 | **Manager** | An `Illuminate\Support\Manager` per capability that creates and caches drivers. |
 | **Merchant** | Whoever receives the money. Usually a tenant. |
 | **Minor units** | Integer amounts in the currency's smallest unit (cents). |
